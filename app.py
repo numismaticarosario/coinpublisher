@@ -114,9 +114,9 @@ def extract():
 
 4) 'metal': Tomar desde 'COMPOSITION' y traducirlo al español.
 
-5) 'diametro': Tomar desde 'DIAMETER'. Devolver como '<numero> mm' (agregar 'mm' si faltara).
+5) 'diametro': Tomar desde 'DIAMETER'. Devolver como '<numero> mm' usando punto decimal (agregar 'mm' si faltara).
 
-6) 'peso': Tomar desde 'WEIGHT'. Devolver como '<numero> g' usando coma decimal (por ejemplo '8,1 g').
+6) 'peso': Tomar desde 'WEIGHT'. Devolver como '<numero> g' usando punto decimal (por ejemplo '8.1 g').
 
 Si falta algún dato, devolver cadena vacía para ese campo.
 
@@ -148,8 +148,7 @@ Formato de salida OBLIGATORIO (JSON plano, sin comentarios, sin markdown):
 def _num(x, unit):
     if x in (None, ""):
         return ""
-    s = f"{float(x):g}".replace(".", ",")
-    return f"{s} {unit}"
+    return f"{float(x):g} {unit}"
 
 
 @app.route("/numista/<int:type_id>")
