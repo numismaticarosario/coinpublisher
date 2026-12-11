@@ -69,6 +69,11 @@
   #cfg .full { grid-column:1/-1; }
   .q4 { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
   .hint { font-size:11px; color:var(--muted); margin-top:3px; }
+  .pubPhotos img { cursor:zoom-in; }
+  #lightbox { position:fixed; inset:0; background:rgba(22,21,19,.85); display:none; flex-direction:column; align-items:center; justify-content:center; gap:12px; z-index:20; padding:20px; }
+  #lightbox.open { display:flex; }
+  #lightbox img { max-width:min(90vw, 1200px); max-height:80vh; background:#fff; border-radius:6px; }
+  #lightbox .bar { display:flex; gap:10px; align-items:center; color:#efeeec; font-size:13px; }
   @media (max-width: 980px) { .grid-main, .grid-2 { grid-template-columns:1fr; } }
 </style>
 </head>
@@ -175,6 +180,16 @@
     </div>
   </div>
 </main>
+
+<!-- VISOR DE FOTOS -->
+<div id="lightbox">
+  <img id="lbImg" alt="Vista previa">
+  <div class="bar">
+    <span id="lbInfo"></span>
+    <a class="btn" id="lbDown" download="foto.jpg" style="display:inline-flex; align-items:center; text-decoration:none">Descargar</a>
+    <button class="btn" id="lbClose">Cerrar</button>
+  </div>
+</div>
 
 <!-- CONFIGURACIÓN -->
 <div id="cfgBack">
@@ -347,10 +362,20 @@ async function renderPubPhotos(){
   const box = $("pubPhotos"); box.innerHTML = "";
   if ($("optTemp").checked) { const img = document.createElement("img"); img.src = cfg.temp; img.title = "Foto temporal"; box.append(img); return; }
   for (const i of selected) {
-    const img = document.createElement("img"); img.src = tray[i].url; img.title = tray[i].file.name; box.append(img);
+    const img = document.createElement("img"); img.src = tray[i].url; img.title = "Ver en grande · " + tray[i].file.name; box.append(img);
+    img.onclick = () => openLightbox(img.src, tray[i].file.name);
     if ($("optBg").checked) photoBlob(i).then(b => { img.src = URL.createObjectURL(b); }).catch(() => { img.style.borderColor = "#c33"; });
   }
 }
+function openLightbox(src, name){
+  $("lbImg").src = src; $("lbDown").href = src;
+  $("lbDown").download = name.replace(/\.[^.]+$/, "") + ($("optBg").checked ? "_sin_fondo.jpg" : ".jpg");
+  $("lbImg").onload = () => { $("lbInfo").textContent = `${$("lbImg").naturalWidth} × ${$("lbImg").naturalHeight} px` + ($("optBg").checked ? " · sin fondo, así se sube a ML" : " · foto original"); };
+  $("lightbox").classList.add("open");
+}
+$("lbClose").onclick = () => $("lightbox").classList.remove("open");
+$("lightbox").addEventListener("click", e => { if (e.target.id === "lightbox") $("lightbox").classList.remove("open"); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("lightbox").classList.remove("open"); });
 $("optBg").onchange = renderPubPhotos;
 $("optTemp").onchange = renderPubPhotos;
 $("trayAdd").onclick = () => $("trayFile").click();
