@@ -16,7 +16,7 @@ from bgremove import remove_background
 # --- Variables de entorno (en Render: Environment) ---
 load_dotenv()
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-NUMISTA_API_KEY = os.getenv("NUMISTA_API_KEY")
+NUMISTA_API_KEY = (os.getenv("NUMISTA_API_KEY") or "").strip().strip('"').strip("'").strip() or None
 ML_CLIENT_ID = os.getenv("ML_CLIENT_ID")
 ML_CLIENT_SECRET = os.getenv("ML_CLIENT_SECRET")
 ML_REDIRECT_URI = os.getenv("ML_REDIRECT_URI")
@@ -163,6 +163,10 @@ def numista(type_id):
         return jsonify({"error": f"No se pudo conectar con Numista: {e}"}), 502
     if r.status_code == 404:
         return jsonify({"error": f"No existe el N# {type_id} en Numista"}), 404
+    if r.status_code == 401:
+        k = NUMISTA_API_KEY
+        return jsonify({"error": f"Numista rechazó la clave (Invalid API Key). Clave cargada en Render: "
+                                 f"{len(k)} caracteres, termina en ...{k[-4:]}. Comparala con la de tu otra app."}), 502
     if r.status_code != 200:
         return jsonify({"error": f"Numista respondió {r.status_code}: {r.text[:200]}"}), 502
     t = r.json()
