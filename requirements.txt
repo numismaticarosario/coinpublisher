@@ -3,3 +3,5 @@ gunicorn
 python-dotenv
 openai
 requests
+opencv-python-headless
+numpy

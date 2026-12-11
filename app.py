@@ -1,95 +1,107 @@
 import os
-import base64
-import json
 import re
-from flask import Flask, render_template, request, jsonify
+import json
+import time
+import base64
+import secrets
+import unicodedata
+from functools import wraps
+
+import requests
+from flask import Flask, render_template, request, jsonify, redirect, session, Response
 from dotenv import load_dotenv
 
-# --- Cargar variables de entorno (.env) ---
+from bgremove import remove_background
+
+# --- Variables de entorno (en Render: Environment) ---
 load_dotenv()
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+NUMISTA_API_KEY = os.getenv("NUMISTA_API_KEY")
+ML_CLIENT_ID = os.getenv("ML_CLIENT_ID")
+ML_CLIENT_SECRET = os.getenv("ML_CLIENT_SECRET")
+ML_REDIRECT_URI = os.getenv("ML_REDIRECT_URI")
+APP_PASSWORD = os.getenv("APP_PASSWORD")          # protege la app: sin esto cualquiera con la URL podría publicar
+TOKENS_FILE = os.getenv("ML_TOKENS_FILE", "ml_tokens.json")
 
-# --- OpenAI SDK ---
+ML_API = "https://api.mercadolibre.com"
+ML_AUTH = "https://auth.mercadolibre.com.ar/authorization"
+NUMISTA_API = "https://api.numista.com/v3"
+
 from openai import OpenAI
-client = OpenAI(api_key=OPENAI_API_KEY)
+client = OpenAI(api_key=OPENAI_API_KEY) if OPENAI_API_KEY else None
 
 app = Flask(__name__)
-app.config["UPLOAD_FOLDER"] = "uploads"
-os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
+# clave de sesión fija (si no se define SECRET_KEY, se deriva de la secret de ML para que sea igual en todos los workers)
+import hashlib
+app.secret_key = os.getenv("SECRET_KEY") or hashlib.sha256(("nr-" + (ML_CLIENT_SECRET or "dev")).encode()).hexdigest()
+app.config["MAX_CONTENT_LENGTH"] = 40 * 1024 * 1024
 
-# --- Home: sirve tu index.html ---
+
+# =============================================================================
+# Acceso con contraseña (usuario cualquiera, contraseña = APP_PASSWORD)
+# =============================================================================
+@app.before_request
+def require_password():
+    if not APP_PASSWORD or request.path == "/ml/callback":
+        return None
+    auth = request.authorization
+    if auth and secrets.compare_digest(auth.password or "", APP_PASSWORD):
+        return None
+    return Response("Acceso restringido", 401, {"WWW-Authenticate": 'Basic realm="Coin Publisher NR"'})
+
+
 @app.route("/")
 def index():
     return render_template("index.html")
 
 
+# =============================================================================
+# Lectura por captura (OpenAI Vision) — igual que antes, ahora también trae el peso
+# =============================================================================
+EMPTY_EXTRACT = {"pais": "", "valor": "", "referencia": "", "metal": "", "diametro": "", "peso": ""}
+
+
 def _to_data_url(file_bytes: bytes, filename: str) -> str:
-    """
-    Convierte los bytes de la imagen a un data URL base64 para enviar a OpenAI Vision.
-    """
     ext = "png"
     if "." in filename:
         ext = filename.rsplit(".", 1)[-1].lower()
         if ext not in ["png", "jpg", "jpeg", "webp"]:
             ext = "png"
-    b64 = base64.b64encode(file_bytes).decode("utf-8")
-    return f"data:image/{ext};base64,{b64}"
+    return f"data:image/{ext};base64,{base64.b64encode(file_bytes).decode('utf-8')}"
 
 
 def _extract_json(text: str) -> dict:
-    """
-    Intenta extraer un JSON válido desde la respuesta del modelo.
-    """
     match = re.search(r"\{.*\}", text, flags=re.DOTALL)
     if not match:
-        return {
-            "pais": "",
-            "valor": "",
-            "referencia": "",
-            "metal": "",
-            "diametro": ""
-        }
-
+        return dict(EMPTY_EXTRACT)
     raw = match.group(0)
-    try:
-        return json.loads(raw)
-    except Exception:
-        cleaned = raw.replace("\n", " ").replace("\r", " ")
+    for candidate in (raw, raw.replace("\n", " ").replace("\r", " ")):
         try:
-            return json.loads(cleaned)
+            return json.loads(candidate)
         except Exception:
-            return {
-                "pais": "",
-                "valor": "",
-                "referencia": "",
-                "metal": "",
-                "diametro": ""
-            }
+            pass
+    return dict(EMPTY_EXTRACT)
 
 
 @app.route("/extract", methods=["POST"])
 def extract():
-    """
-    Recibe una imagen y llama a OpenAI Vision para extraer los campos principales.
-    """
     if "image" not in request.files:
         return jsonify({"error": "No se recibió la imagen"}), 400
+    if not client:
+        return jsonify({**EMPTY_EXTRACT, "error": "Falta OPENAI_API_KEY en el servidor"}), 500
 
     file = request.files["image"]
-    image_bytes = file.read()
-    data_url = _to_data_url(image_bytes, file.filename or "captura.png")
+    data_url = _to_data_url(file.read(), file.filename or "captura.png")
 
-    # --- Prompt de extracción ---
     system_msg = (
         "Sos un asistente que extrae datos de listings numismáticos desde una imagen. "
         "Debes devolver SOLO un JSON válido con las claves solicitadas, sin texto adicional."
     )
-
     user_instructions = """A partir de la imagen (un printscreen simple de una ficha), hacé OCR y extraé estos campos:
 
 1) 'pais': Tomar el nombre del país desde la leyenda 'ISSUER'.
 
-2) 'valor': Tomar únicamente el número y la unidad monetaria desde 'VALUE'. 
+2) 'valor': Tomar únicamente el número y la unidad monetaria desde 'VALUE'.
    Ignorar cualquier otra palabra, símbolo o texto que aparezca en esa línea.
    Devolver solo en formato: "numero unidad", por ejemplo "1 Dollar" o "50 Centavos".
 
@@ -104,16 +116,12 @@ def extract():
 
 5) 'diametro': Tomar desde 'DIAMETER'. Devolver como '<numero> mm' (agregar 'mm' si faltara).
 
+6) 'peso': Tomar desde 'WEIGHT'. Devolver como '<numero> g' usando coma decimal (por ejemplo '8,1 g').
+
 Si falta algún dato, devolver cadena vacía para ese campo.
 
 Formato de salida OBLIGATORIO (JSON plano, sin comentarios, sin markdown):
-{
-  "pais": "",
-  "valor": "",
-  "referencia": "",
-  "metal": "",
-  "diametro": ""
-}"""
+{"pais": "", "valor": "", "referencia": "", "metal": "", "diametro": "", "peso": ""}"""
 
     try:
         completion = client.chat.completions.create(
@@ -121,39 +129,353 @@ Formato de salida OBLIGATORIO (JSON plano, sin comentarios, sin markdown):
             temperature=0,
             messages=[
                 {"role": "system", "content": system_msg},
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": user_instructions},
-                        {"type": "image_url", "image_url": {"url": data_url}}
-                    ]
-                }
-            ]
+                {"role": "user", "content": [
+                    {"type": "text", "text": user_instructions},
+                    {"type": "image_url", "image_url": {"url": data_url}},
+                ]},
+            ],
         )
-
-        content = completion.choices[0].message.content or "{}"
-        data = _extract_json(content)
-
-        result = {
-            "pais": data.get("pais", ""),
-            "valor": data.get("valor", ""),
-            "referencia": data.get("referencia", ""),
-            "metal": data.get("metal", ""),
-            "diametro": data.get("diametro", "")
-        }
-
-        return jsonify(result)
-
+        data = _extract_json(completion.choices[0].message.content or "{}")
+        return jsonify({k: data.get(k, "") for k in EMPTY_EXTRACT})
     except Exception as e:
         print("ERROR OpenAI:", e)
-        return jsonify({
-            "pais": "",
-            "valor": "",
-            "referencia": "",
-            "metal": "",
-            "diametro": "",
-            "error": "Hubo un problema procesando la imagen"
-        }), 500
+        return jsonify({**EMPTY_EXTRACT, "error": "Hubo un problema procesando la imagen"}), 500
+
+
+# =============================================================================
+# Numista por número de catálogo (N#)
+# =============================================================================
+def _num(x, unit):
+    if x in (None, ""):
+        return ""
+    s = f"{float(x):g}".replace(".", ",")
+    return f"{s} {unit}"
+
+
+@app.route("/numista/<int:type_id>")
+def numista(type_id):
+    if not NUMISTA_API_KEY:
+        return jsonify({"error": "Falta NUMISTA_API_KEY en el servidor"}), 500
+    try:
+        r = requests.get(f"{NUMISTA_API}/types/{type_id}", params={"lang": "es"},
+                         headers={"Numista-API-Key": NUMISTA_API_KEY}, timeout=20)
+    except Exception as e:
+        return jsonify({"error": f"No se pudo conectar con Numista: {e}"}), 502
+    if r.status_code == 404:
+        return jsonify({"error": f"No existe el N# {type_id} en Numista"}), 404
+    if r.status_code != 200:
+        return jsonify({"error": f"Numista respondió {r.status_code}: {r.text[:200]}"}), 502
+    t = r.json()
+
+    # Referencia: KM, si no Y, si no N#
+    refs = t.get("references") or []
+    ref = ""
+    for code in ("KM", "Y"):
+        for x in refs:
+            if (x.get("catalogue") or {}).get("code") == code and x.get("number"):
+                ref = f"{code} #{x['number']}"
+                break
+        if ref:
+            break
+    if not ref:
+        ref = f"N #{type_id}"
+
+    value = t.get("value") or {}
+    valor = value.get("text") or ""
+    if not valor and value.get("numeric_value") is not None:
+        cur = (value.get("currency") or {}).get("name", "")
+        valor = f"{value['numeric_value']:g} {cur}".strip()
+
+    return jsonify({
+        "pais": (t.get("issuer") or {}).get("name", ""),
+        "valor": valor,
+        "referencia": ref,
+        "metal": (t.get("composition") or {}).get("text", ""),
+        "diametro": _num(t.get("size"), "mm"),
+        "peso": _num(t.get("weight"), "g"),
+        "conmemorativa": t.get("commemorated_topic") or "",
+        "titulo_numista": t.get("title", ""),
+        "tipo_numista": t.get("type", ""),
+    })
+
+
+# =============================================================================
+# Quitar fondo
+# =============================================================================
+@app.route("/bg-remove", methods=["POST"])
+def bg_remove():
+    f = request.files.get("image")
+    if not f:
+        return jsonify({"error": "No se recibió la foto"}), 400
+    try:
+        out, ok = remove_background(f.read())
+    except Exception as e:
+        print("ERROR quitar fondo:", e)
+        ok = False
+    if not ok:
+        return jsonify({"error": "No se detectó la moneda en la foto"}), 422
+    return Response(out, mimetype="image/jpeg")
+
+
+# =============================================================================
+# Mercado Libre: conexión (OAuth) y tokens
+# =============================================================================
+def _load_tokens():
+    try:
+        with open(TOKENS_FILE) as fh:
+            return json.load(fh)
+    except Exception:
+        return None
+
+
+def _save_tokens(tok):
+    tok["expires_at"] = time.time() + int(tok.get("expires_in", 21600)) - 300
+    with open(TOKENS_FILE, "w") as fh:
+        json.dump(tok, fh)
+    return tok
+
+
+def ml_token():
+    """Devuelve un access token vigente, renovándolo si hace falta. None si no hay conexión."""
+    tok = _load_tokens()
+    if not tok:
+        return None
+    if time.time() < tok.get("expires_at", 0):
+        return tok["access_token"]
+    r = requests.post(f"{ML_API}/oauth/token", data={
+        "grant_type": "refresh_token",
+        "client_id": ML_CLIENT_ID,
+        "client_secret": ML_CLIENT_SECRET,
+        "refresh_token": tok.get("refresh_token"),
+    }, timeout=20)
+    if r.status_code != 200:
+        print("ERROR renovando token ML:", r.text)
+        return None
+    new = r.json()
+    new.setdefault("refresh_token", tok.get("refresh_token"))
+    return _save_tokens(new)["access_token"]
+
+
+def ml(method, path, **kw):
+    tok = ml_token()
+    if not tok:
+        raise PermissionError("No hay conexión con Mercado Libre")
+    headers = kw.pop("headers", {})
+    headers["Authorization"] = f"Bearer {tok}"
+    return requests.request(method, f"{ML_API}{path}", headers=headers, timeout=60, **kw)
+
+
+@app.route("/ml/login")
+def ml_login():
+    if not (ML_CLIENT_ID and ML_REDIRECT_URI):
+        return "Faltan ML_CLIENT_ID / ML_REDIRECT_URI en el servidor", 500
+    state = secrets.token_urlsafe(16)
+    session["ml_state"] = state
+    return redirect(f"{ML_AUTH}?response_type=code&client_id={ML_CLIENT_ID}"
+                    f"&redirect_uri={requests.utils.quote(ML_REDIRECT_URI, safe='')}&state={state}")
+
+
+@app.route("/ml/callback")
+def ml_callback():
+    code = request.args.get("code")
+    if not code:
+        return f"Mercado Libre no devolvió el código: {request.args.get('error_description', '')}", 400
+    if request.args.get("state") != session.get("ml_state"):
+        return "La conexión no coincide con la sesión. Volvé a la app y tocá 'Conectar con ML' de nuevo.", 400
+    r = requests.post(f"{ML_API}/oauth/token", data={
+        "grant_type": "authorization_code",
+        "client_id": ML_CLIENT_ID,
+        "client_secret": ML_CLIENT_SECRET,
+        "code": code,
+        "redirect_uri": ML_REDIRECT_URI,
+    }, timeout=20)
+    if r.status_code != 200:
+        return f"Error al conectar con ML: {r.text}", 400
+    _save_tokens(r.json())
+    return redirect("/?ml=conectado")
+
+
+@app.route("/ml/status")
+def ml_status():
+    try:
+        r = ml("GET", "/users/me")
+        if r.status_code == 200:
+            u = r.json()
+            return jsonify({"connected": True, "nickname": u.get("nickname"), "site": u.get("site_id")})
+    except PermissionError:
+        pass
+    except Exception as e:
+        print("ERROR status ML:", e)
+    return jsonify({"connected": False})
+
+
+# =============================================================================
+# Mercado Libre: categoría y atributos (se leen de una publicación de referencia)
+# =============================================================================
+_cache = {}
+
+
+def _norm(s):
+    s = unicodedata.normalize("NFD", s or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+def category_info(ref_item):
+    if ref_item in _cache:
+        return _cache[ref_item]
+    r = ml("GET", f"/items/{ref_item}")
+    if r.status_code != 200:
+        raise ValueError(f"No se pudo leer la publicación de referencia {ref_item}: {r.text[:200]}")
+    cat = r.json()["category_id"]
+    ra = ml("GET", f"/categories/{cat}/attributes")
+    attrs = ra.json() if ra.status_code == 200 else []
+    info = {"category_id": cat, "attrs": {_norm(a.get("name")): a for a in attrs}}
+    _cache[ref_item] = info
+    return info
+
+
+def find_attr(info, *names):
+    for n in names:
+        a = info["attrs"].get(_norm(n))
+        if a:
+            return a
+    for n in names:  # coincidencia parcial
+        nn = _norm(n)
+        for k, a in info["attrs"].items():
+            if nn in k:
+                return a
+    return None
+
+
+def attr_value(attr, value, no_aplica=False):
+    if no_aplica or value in (None, ""):
+        return {"id": attr["id"], "value_id": "-1", "value_name": None}
+    # si el atributo tiene lista de valores, intenta usar el value_id exacto
+    for v in attr.get("values") or []:
+        if _norm(v.get("name")) == _norm(str(value)):
+            return {"id": attr["id"], "value_id": v["id"]}
+    return {"id": attr["id"], "value_name": str(value)}
+
+
+# =============================================================================
+# Mercado Libre: publicar
+# =============================================================================
+@app.route("/ml/publish", methods=["POST"])
+def ml_publish():
+    """Recibe: 'data' (JSON) + archivos 'photo0', 'photo1', ...  Si data.validate_only, solo valida."""
+    try:
+        d = json.loads(request.form.get("data", "{}"))
+    except Exception:
+        return jsonify({"ok": False, "error": "Datos inválidos"}), 400
+    cfg = d.get("config", {})
+    validate_only = bool(d.get("validate_only"))
+
+    try:
+        info = category_info(cfg.get("ref_item") or "MLA850675222")
+
+        # --- Fotos ---
+        pictures = []
+        files = [request.files[k] for k in sorted(request.files) if k.startswith("photo")]
+        if files and not validate_only:
+            for f in files:
+                up = ml("POST", "/pictures/items/upload",
+                        files={"file": (f.filename or "foto.jpg", f.read(), f.mimetype or "image/jpeg")})
+                if up.status_code not in (200, 201):
+                    return jsonify({"ok": False, "error": f"Error subiendo foto: {up.text[:300]}"}), 400
+                pictures.append({"id": up.json()["id"]})
+        elif files and validate_only:
+            pictures = [{"source": cfg.get("temp_photo_url") or
+                         "https://http2.mlstatic.com/D_NQ_NP_697806-MLA88371869892_072025-F.jpg"}]
+        else:
+            url = cfg.get("temp_photo_url")
+            if not url:
+                return jsonify({"ok": False, "error": "No hay fotos ni URL de foto temporal en configuración"}), 400
+            pictures = [{"source": url}]
+
+        # --- Atributos ---
+        a = d.get("attrs", {})
+        attributes = []
+
+        def add(names, value, no_aplica=False):
+            attr = find_attr(info, *names)
+            if attr:
+                attributes.append(attr_value(attr, value, no_aplica))
+
+        add(["Año de emisión", "Año"], a.get("anio"))
+        add(["Origen"], a.get("origen"))
+        add(["Tipo de metal"], a.get("metal"))
+        add(["Valor de la moneda"], a.get("valor"))
+        add(["Moneda conmemorativa"], a.get("conmemorativa"), not a.get("conmemorativa"))
+        add(["Tipo de moneda"], a.get("tipo_moneda"))
+        add(["Marca"], a.get("marca"), a.get("marca_na", True))
+        add(["Modelo"], a.get("modelo"), a.get("modelo_na", True))
+        if d.get("sku"):
+            attributes.append({"id": "SELLER_SKU", "value_name": d["sku"]})
+
+        # Medidas y peso del paquete (atributos del vendedor)
+        pk = cfg.get("package", {})
+        for pid, key, unit in (("SELLER_PACKAGE_HEIGHT", "alto", "cm"), ("SELLER_PACKAGE_WIDTH", "ancho", "cm"),
+                               ("SELLER_PACKAGE_LENGTH", "largo", "cm"), ("SELLER_PACKAGE_WEIGHT", "peso", "g")):
+            if pk.get(key):
+                attributes.append({"id": pid, "value_name": f"{pk[key]} {unit}"})
+
+        # --- Garantía ---
+        sale_terms = []
+        if cfg.get("warranty_type") and cfg.get("warranty_type") != "Sin garantía":
+            sale_terms.append({"id": "WARRANTY_TYPE", "value_name": cfg["warranty_type"]})
+            if cfg.get("warranty_time"):
+                sale_terms.append({"id": "WARRANTY_TIME",
+                                   "value_name": f"{cfg['warranty_time']} {cfg.get('warranty_unit', 'días')}"})
+        else:
+            sale_terms.append({"id": "WARRANTY_TYPE", "value_name": "Sin garantía"})
+
+        item = {
+            "title": d["title"][:60],
+            "category_id": info["category_id"],
+            "price": d["price"],
+            "currency_id": "ARS",
+            "available_quantity": int(cfg.get("stock", 1)),
+            "buying_mode": "buy_it_now",
+            "condition": d.get("condition", "used"),
+            "listing_type_id": cfg.get("listing_type", "gold_special"),
+            "pictures": pictures,
+            "attributes": attributes,
+            "sale_terms": sale_terms,
+            "shipping": {"mode": "me2", "local_pick_up": False,
+                         "free_shipping": cfg.get("free_shipping", False)},
+            "description": {"plain_text": d["description"]},
+        }
+
+        if validate_only:
+            r = ml("POST", "/items/validate", json=item)
+            if r.status_code == 204:
+                return jsonify({"ok": True, "validated": True, "category_id": info["category_id"]})
+            return jsonify({"ok": False, "error": r.text[:1500], "sent": item}), 400
+
+        r = ml("POST", "/items", json=item)
+        if r.status_code not in (200, 201):
+            return jsonify({"ok": False, "error": r.text[:1500]}), 400
+        res = r.json()
+        item_id = res["id"]
+
+        # --- Verificar descripción; si quedó vacía, se reenvía ---
+        desc_ok = False
+        for _ in range(3):
+            time.sleep(1.5)
+            rd = ml("GET", f"/items/{item_id}/description")
+            if rd.status_code == 200 and (rd.json().get("plain_text") or "").strip():
+                desc_ok = True
+                break
+            ml("POST", f"/items/{item_id}/description", json={"plain_text": d["description"]})
+
+        return jsonify({"ok": True, "id": item_id, "permalink": res.get("permalink"),
+                        "description_ok": desc_ok})
+
+    except PermissionError as e:
+        return jsonify({"ok": False, "error": str(e), "need_login": True}), 401
+    except Exception as e:
+        print("ERROR publicando:", e)
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 
 if __name__ == "__main__":

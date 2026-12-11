@@ -1,515 +1,480 @@
 <!doctype html>
 <html lang="es">
 <head>
-  <meta charset="utf-8" />
-  <title>COIN PUBLISHER</title>
-  <style>
-    body { margin: 0; background: #f0f2f5; font-family: Arial, sans-serif; display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
-    h1 { font-size: 2rem; color: #0d6efd; margin: 20px 0 40px 0; text-align: center; }
-    .layout { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; width: 100%; max-width: 1400px; margin-top: 20px; gap: 20px; }
-    .left-panel { display: flex; flex-direction: column; align-items: center; }
-    .dropzone { width: 100%; max-width: 320px; height: 100px; border: 2px dashed #cbd5e1; border-radius: 15px; background: #fff; display: flex; justify-content: center; align-items: center; color: #555; font-size: 1rem; text-align: center; margin-bottom: 20px; }
-    .dropzone.hover { border-color: #0d6efd; background: #e7f1ff; }
-    .dropzone.loaded { border-color: #198754; background: #eaffee; color: #198754; font-weight: bold; }
-    #placeholder { user-select: none; }
-    .action-btn { padding: 10px 20px; font-size: 1rem; border-radius: 10px; border: none; background: #0d6efd; color: white; cursor: not-allowed; margin-top: 5px; height: 42px; }
-    .clear-btn { padding: 10px 20px; font-size: 1rem; border-radius: 10px; border: none; background: #6c757d; color: white; cursor: pointer; margin-top: 5px; height: 42px; }
-    .clear-btn:hover { background: #5a6268; }
-    .btn-row { display: flex; align-items: center; gap: 10px; }
-    .data-panel { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
-    .field { display: flex; align-items: center; gap: 6px; }
-    .field label { font-weight: bold; min-width: 110px; text-align: right; }
-    .field input { flex: 1; height: 26px; border-radius: 6px; border: 1px solid #bbb; padding: 4px 8px; font-size: 0.85rem; background: #d3d3d3; color: #555; }
-    .field input:enabled { background: #fff; color: #000; }
-    .process-btn-row { display: flex; align-items: center; gap: 6px; margin-top: 20px; }
-    .process-btn-row label { min-width: 110px; }
-    .process-btn-row button { flex: 1; height: 42px; border-radius: 10px; border: none; background: #0d6efd; color: white; font-size: 0.95rem; cursor: not-allowed; }
-    .right-panel { grid-column: 3 / span 2; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
-    .extended-field { display: flex; align-items: flex-start; gap: 6px; width: 100%; }
-    .extended-field label { font-weight: bold; min-width: 110px; text-align: right; padding-top: 6px; }
-    .extended-field input, .extended-field textarea { flex: 1; border-radius: 6px; border: 1px solid #bbb; padding: 6px 8px; font-size: 0.85rem; background: #d3d3d3; color: #555; }
-    .extended-field input:enabled, .extended-field textarea:enabled { background: #fff; color: #000; }
-    #titulo { height: 26px; }
-    #descripcion { height: 280px; resize: none; overflow: hidden; }
-
-    .excel-btn-container {
-      display: flex;
-      justify-content: center;
-      width: calc(100% - 110px);
-      margin-top: 10px;
-      margin-left: 110px;
-    }
-    #excelBtn { padding: 10px 20px; font-size: 1rem; border-radius: 10px; border: none; background: #0d6efd; color: white; cursor: not-allowed; height: 42px; }
-
-    /* --- ML TEMPLATE SECTION --- */
-    .ml-section { display: flex; flex-direction: column; align-items: center; width: 100%; margin-top: 28px; }
-    #dropzoneML { width: 100%; max-width: 320px; height: 100px; border: 2px dashed #cbd5e1; border-radius: 15px; background: #fff; display: flex; justify-content: center; align-items: center; color: #555; font-size: 1rem; text-align: center; cursor: pointer; transition: border-color 0.2s, background 0.2s; }
-    #dropzoneML.hover { border-color: #0d6efd; background: #e7f1ff; }
-    #dropzoneML.loaded { border-color: #198754; background: #eaffee; color: #198754; font-weight: bold; }
-    #downloadBtn {
-      margin-top: 28px;
-      padding: 10px 20px;
-      font-size: 1rem;
-      border-radius: 10px;
-      border: none;
-      background: #0d6efd;
-      color: white;
-      cursor: not-allowed;
-      height: 42px;
-      width: 100%;
-      max-width: 320px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-    }
-    #downloadBtn .badge {
-      background: white;
-      color: #0d6efd;
-      font-weight: bold;
-      font-size: 0.8rem;
-      border-radius: 20px;
-      padding: 2px 9px;
-      min-width: 24px;
-      text-align: center;
-    }
-
-    /* --- URL DROPZONE --- */
-    #dropzoneURL {
-      margin-top: 28px;
-      width: 100%;
-      max-width: 320px;
-      height: 100px;
-      border: 2px dashed #cbd5e1;
-      border-radius: 15px;
-      background: #fff;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      color: #555;
-      font-size: 1rem;
-      text-align: center;
-      cursor: text;
-      transition: border-color 0.2s, background 0.2s;
-      position: relative;
-    }
-    #dropzoneURL.loaded {
-      border-color: #198754;
-      background: #eaffee;
-      color: #198754;
-      font-weight: bold;
-    }
-    #urlHiddenInput {
-      position: absolute;
-      opacity: 0;
-      width: 1px;
-      height: 1px;
-    }
-  </style>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>COIN PUBLISHER - NR</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@400;500&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#efeeec; --ink:#161513; --muted:#5f5c58; --line:#d6d3cf; --card:#fff; --soft:#f4f3f1; --ok:#245a35; --okbg:#eef6f0; --err:#8a1f1f; --errbg:#fbeeee; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:"Source Sans 3","Helvetica Neue",Arial,sans-serif; font-size:14px; }
+  .serif { font-family:"EB Garamond", Georgia, serif; }
+  header { display:flex; align-items:center; gap:12px; padding:14px 28px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header img { width:44px; height:44px; display:block; }
+  header .brand { font-family:"EB Garamond",Georgia,serif; letter-spacing:.3em; font-size:20px; margin-right:auto; white-space:nowrap; }
+  main { max-width:1400px; margin:0 auto; padding:18px 28px 40px; }
+  input, select, textarea { font:inherit; color:var(--ink); background:#fff; border:1px solid var(--line); border-radius:8px; height:34px; padding:0 10px; width:100%; }
+  textarea { height:auto; padding:10px; line-height:1.5; resize:vertical; }
+  input:focus, select:focus, textarea:focus { outline:none; border-color:var(--ink); }
+  .btn { font:inherit; background:#fff; border:1px solid var(--line); border-radius:8px; height:34px; padding:0 14px; color:var(--ink); cursor:pointer; white-space:nowrap; }
+  .btn:hover { border-color:var(--ink); }
+  .btn.dark { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .btn.dark:hover { background:#3c3a37; }
+  .btn:disabled { opacity:.5; cursor:not-allowed; }
+  .card { background:var(--card); border:1px solid #dedad5; border-radius:10px; padding:14px; }
+  .sec { font-family:"EB Garamond",Georgia,serif; letter-spacing:.14em; font-size:14px; text-transform:uppercase; margin:0 0 12px; }
+  .lbl { font-size:12px; color:var(--muted); margin:0 0 3px; display:block; }
+  .f { margin-bottom:9px; }
+  .grid-main { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:14px; margin-top:14px; }
+  .grid-2 { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; }
+  .stack { display:flex; flex-direction:column; gap:14px; }
+  .row2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .na { position:relative; }
+  .na input[type=text] { padding-right:100px; }
+  .na input[type=text]:disabled { background:var(--soft); color:#8a8681; border-style:dashed; }
+  .na label.nack { position:absolute; right:10px; top:26px; font-size:12px; color:var(--muted); display:flex; gap:5px; align-items:center; cursor:pointer; }
+  .na label.nack input { width:auto; height:auto; }
+  .drop { border:1px dashed #a9a59f; border-radius:8px; height:34px; padding:0 12px; display:flex; align-items:center; gap:6px; font-size:13px; color:var(--muted); cursor:pointer; background:#fff; max-width:220px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .drop.hover { border-color:var(--ink); }
+  .drop.loaded { border-style:solid; border-color:var(--ok); color:var(--ok); }
+  #tray { display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; min-height:20px; }
+  .thumb { width:74px; text-align:center; font-size:11px; color:var(--muted); cursor:pointer; }
+  .thumb img { width:74px; height:74px; object-fit:cover; border-radius:8px; display:block; border:2px solid transparent; }
+  .thumb.sel img { border-color:var(--ink); }
+  .thumb.used { opacity:.3; }
+  .trayDrop { border:1px dashed #a9a59f; border-radius:8px; padding:14px; text-align:center; color:var(--muted); cursor:pointer; }
+  .trayDrop.hover { border-color:var(--ink); background:#faf9f7; }
+  .checks { display:flex; gap:18px; margin-top:10px; font-size:13px; color:var(--muted); flex-wrap:wrap; }
+  .checks label { display:flex; gap:6px; align-items:center; cursor:pointer; }
+  .checks input { width:auto; height:auto; }
+  .stat { background:var(--soft); border-radius:8px; padding:6px 12px; }
+  .stat b { display:block; font-weight:600; }
+  .pubBar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:8px; }
+  .pubPhotos { display:flex; gap:8px; }
+  .pubPhotos img { width:64px; height:64px; border-radius:50%; object-fit:cover; border:1px solid var(--line); }
+  .msg { margin-top:10px; border-radius:8px; padding:10px 12px; font-size:13px; display:none; white-space:pre-wrap; word-break:break-word; }
+  .msg.ok { display:block; background:var(--okbg); color:var(--ok); border:1px solid #b9d7c2; }
+  .msg.err { display:block; background:var(--errbg); color:var(--err); border:1px solid #e7c2c2; }
+  .msg.info { display:block; background:var(--soft); color:var(--muted); border:1px solid var(--line); }
+  .msg a { color:inherit; }
+  .pill { font-size:12px; border-radius:999px; padding:5px 10px; border:1px solid var(--line); background:#fff; color:var(--muted); white-space:nowrap; }
+  .pill.on { color:var(--ok); border-color:#b9d7c2; background:var(--okbg); }
+  /* modal */
+  #cfgBack { position:fixed; inset:0; background:rgba(22,21,19,.5); display:none; align-items:flex-start; justify-content:center; padding:40px 16px; overflow:auto; z-index:10; }
+  #cfgBack.open { display:flex; }
+  #cfg { width:100%; max-width:620px; }
+  #cfg .g { display:grid; grid-template-columns:1fr 1fr; gap:10px 14px; }
+  #cfg .full { grid-column:1/-1; }
+  .q4 { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+  .hint { font-size:11px; color:var(--muted); margin-top:3px; }
+  @media (max-width: 980px) { .grid-main, .grid-2 { grid-template-columns:1fr; } }
+</style>
 </head>
 <body>
-  <h1>COIN PUBLISHER - NR</h1>
-  <div class="layout">
-    <div class="left-panel">
-      <!-- DROPZONE CAPTURAS -->
-      <div id="dropzone" class="dropzone">
-        <span id="placeholder">Arrastrar Captura Aquí</span>
-        <span id="filename" style="display:none; font-weight:bold;"></span>
-      </div>
-      <div class="btn-row">
-        <button id="clearBtn" class="clear-btn">Clear</button>
-        <button id="getDataBtn" class="action-btn" disabled>Obtener Datos</button>
-      </div>
 
-      <!-- SECCIÓN ML TEMPLATE -->
-      <div class="ml-section">
-        <div id="dropzoneML">
-          <span id="mlPlaceholder">Arrastrar Template ML Aquí</span>
-          <span id="mlFilename" style="display:none; font-weight:bold;"></span>
-        </div>
-        <button id="downloadBtn" disabled>
-          Descargar Excel
-          <span class="badge" id="rowCounter">0</span>
-        </button>
+<header>
+  <img src="/static/logo_nr.png" alt="NR">
+  <div class="brand">COIN PUBLISHER</div>
+  <div id="capDrop" class="drop" tabindex="0" title="Arrastrá, pegá o hacé clic para elegir la captura">&#128247; Captura</div>
+  <input type="file" id="capFile" accept="image/*" hidden>
+  <button class="btn" id="capBtn">Leer captura</button>
+  <input id="numistaId" placeholder="Numista N#" style="width:120px">
+  <button class="btn dark" id="numistaBtn">Traer</button>
+  <span class="pill" id="mlPill">ML: verificando…</span>
+  <button class="btn" id="cfgOpen" title="Configuración">&#9881; Configuración</button>
+</header>
 
-        <!-- DROPZONE URL -->
-        <div id="dropzoneURL" tabindex="0">
-          <input id="urlHiddenInput" type="text" />
-          <span id="urlPlaceholder">Arrastrar URL Vigente Aquí</span>
-          <span id="urlDisplay" style="display:none; font-weight:bold;">✓ Active Temporary URL</span>
-        </div>
+<main>
+  <!-- FOTOS DEL LOTE -->
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap">
+      <p class="sec" style="margin:0">Fotos del lote</p>
+      <div style="display:flex; gap:8px; align-items:center">
+        <span id="trayInfo" style="font-size:13px; color:var(--muted)">Sin fotos</span>
+        <button class="btn" id="trayAdd">Agregar fotos</button>
+        <button class="btn" id="trayClear">Vaciar</button>
       </div>
     </div>
-
-    <div class="data-panel">
-      <div class="field"><label>Pais:</label><input type="text" disabled></div>
-      <div class="field"><label>Valor:</label><input type="text" disabled></div>
-      <div class="field"><label>KM / Y / N:</label><input type="text" disabled></div>
-      <div class="field"><label>Metal:</label><input type="text" disabled></div>
-      <div class="field"><label>Diametro:</label><input type="text" disabled></div>
-      <div class="field"><label>Fecha:</label><input type="text" disabled></div>
-      <div class="field"><label>Conservacion:</label><input type="text" disabled></div>
-      <div class="field"><label>Fisher:</label><input type="text" disabled></div>
-      <div class="field"><label>Diseño:</label><input type="text" disabled></div>
-      <div class="field"><label>Precio:</label><input type="text" disabled></div>
-      <div class="field"><label>Costo:</label><input type="text" id="costoInput" disabled></div>
-      <div class="process-btn-row">
-        <label></label>
-        <button id="processBtn" disabled>Procesar Info</button>
-      </div>
-    </div>
-
-    <div class="right-panel">
-      <div class="extended-field"><label>Título:</label><input type="text" id="titulo" disabled></div>
-      <div class="extended-field"><label>Descripción:</label><textarea id="descripcion" disabled></textarea></div>
-
-      <div class="excel-btn-container">
-        <button id="excelBtn" disabled>Agregar Fila</button>
-      </div>
+    <input type="file" id="trayFile" accept="image/*" multiple hidden>
+    <div id="trayDrop" class="trayDrop" style="margin-top:10px">Arrastrá acá todas las fotos del día, en el orden en que las sacaste (anverso y reverso de cada moneda)</div>
+    <div id="tray"></div>
+    <div class="checks">
+      <label><input type="checkbox" id="optBg" checked> Quitar fondo</label>
+      <label><input type="checkbox" id="optTemp"> Usar foto temporal (de configuración)</label>
+      <span style="margin-left:auto">Clic en una foto para sumarla o quitarla de esta moneda</span>
     </div>
   </div>
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-  <script>
-    const placeholder = document.getElementById("placeholder");
-    const filenameSpan = document.getElementById("filename");
-    const getDataBtn = document.getElementById("getDataBtn");
-    const clearBtn = document.getElementById("clearBtn");
-    const processBtn = document.getElementById("processBtn");
-    const dropzone = document.getElementById("dropzone");
-    const titulo = document.getElementById("titulo");
-    const descripcion = document.getElementById("descripcion");
-    const excelBtn = document.getElementById("excelBtn");
+  <div class="grid-main">
+    <!-- DATOS NUMISTA -->
+    <div class="card">
+      <p class="sec">Datos Numista</p>
+      <div class="f"><label class="lbl">País</label><input id="pais"></div>
+      <div class="f"><label class="lbl">Valor</label><input id="valor"></div>
+      <div class="f"><label class="lbl">KM / Y / N</label><input id="referencia"></div>
+      <div class="f"><label class="lbl">Metal</label><input id="metal"></div>
+      <div class="f"><label class="lbl">Diámetro</label><input id="diametro"></div>
+      <div class="f"><label class="lbl">Peso</label><input id="peso"></div>
+      <div class="msg" id="dataMsg"></div>
+    </div>
 
-    const dropzoneML = document.getElementById("dropzoneML");
-    const mlPlaceholder = document.getElementById("mlPlaceholder");
-    const mlFilename = document.getElementById("mlFilename");
-    const downloadBtn = document.getElementById("downloadBtn");
-    const rowCounter = document.getElementById("rowCounter");
+    <div class="stack">
+      <div class="grid-2">
+        <!-- DATOS EXPERTISE -->
+        <div class="card">
+          <p class="sec">Datos expertise</p>
+          <div class="f"><label class="lbl">Fecha</label><input id="fecha"></div>
+          <div class="f"><label class="lbl">Conservación</label>
+            <input id="conservacion" list="consList" placeholder="XF">
+            <datalist id="consList"><option>P</option><option>F -</option><option>F</option><option>F +</option><option>VF -</option><option>VF</option><option>VF +</option><option>XF -</option><option>XF</option><option>XF +</option><option>Unc -</option><option>Unc</option><option>Proof</option></datalist>
+          </div>
+          <div class="f"><label class="lbl">Fisher</label><input id="fisher"></div>
+          <div class="f"><label class="lbl">Diseño</label><input id="diseno"></div>
+          <div class="row2">
+            <div><label class="lbl">Precio (USD)</label><input id="precio" inputmode="decimal"></div>
+            <div><label class="lbl">Costo (USD)</label><input id="costo" inputmode="decimal"></div>
+          </div>
+        </div>
+        <!-- ATRIBUTOS ML -->
+        <div class="card">
+          <p class="sec">Atributos ML</p>
+          <div class="f"><label class="lbl">Tipo de moneda</label>
+            <select id="tipoMoneda"><option>Calidad de Circulación</option><option>Proof</option><option>Ensayo</option><option>BU</option><option>Prueba</option></select>
+          </div>
+          <div class="f"><label class="lbl">Conmemorativa</label><input id="conmemorativa" placeholder="Vacío = No aplica"></div>
+          <div class="f na"><label class="lbl" for="marca">Marca</label><input type="text" id="marca" value="No aplica" disabled>
+            <label class="nack"><input type="checkbox" id="marcaNa" checked> No aplica</label></div>
+          <div class="f na"><label class="lbl" for="modelo">Modelo</label><input type="text" id="modelo" value="No aplica" disabled>
+            <label class="nack"><input type="checkbox" id="modeloNa" checked> No aplica</label></div>
+          <div style="display:flex; gap:8px; margin-top:6px">
+            <button class="btn" id="clearBtn" style="flex:1">Limpiar</button>
+            <button class="btn dark" id="processBtn" style="flex:2">Procesar info</button>
+          </div>
+        </div>
+      </div>
 
-    const dropzoneURL = document.getElementById("dropzoneURL");
-    const urlPlaceholder = document.getElementById("urlPlaceholder");
-    const urlDisplay = document.getElementById("urlDisplay");
-    const urlHiddenInput = document.getElementById("urlHiddenInput");
+      <!-- PUBLICACIÓN -->
+      <div class="card">
+        <p class="sec">Publicación</p>
+        <div class="f"><label class="lbl">Título <span id="titleCount"></span></label><input id="titulo"></div>
+        <div class="f"><label class="lbl">Descripción</label><textarea id="descripcion" rows="7"></textarea></div>
+        <div class="pubBar">
+          <div class="pubPhotos" id="pubPhotos"></div>
+          <div class="stat"><span class="lbl" style="margin:0">Precio ML</span><b id="precioML">—</b></div>
+          <div class="stat"><span class="lbl" style="margin:0">SKU</span><b id="sku">—</b></div>
+          <div class="stat"><span class="lbl" style="margin:0">Condición</span><b id="condicion">—</b></div>
+          <div style="margin-left:auto; display:flex; gap:8px">
+            <button class="btn" id="validateBtn" title="Revisa la publicación en ML sin publicarla">Validar</button>
+            <button class="btn dark" id="publishBtn" style="height:42px; padding:0 22px">Publicar en ML</button>
+          </div>
+        </div>
+        <div class="msg" id="pubMsg"></div>
+      </div>
+    </div>
+  </div>
+</main>
 
-    let currentFile = null;
-    let mlWorkbook = null;
-    let mlSheetName = null;
-    let pendingRows = [];
-    let rowCount = 0;
-    let activeURL = "";
+<!-- CONFIGURACIÓN -->
+<div id="cfgBack">
+  <div id="cfg" class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px">
+      <span class="sec" style="margin:0">Configuración</span>
+      <button class="btn" id="cfgClose">Cerrar</button>
+    </div>
+    <div class="g">
+      <div><label class="lbl">Tipo de publicación / cuotas</label>
+        <select id="c_listing"><option value="gold_special">Clásica (sin cuotas)</option><option value="gold_pro">Premium (cuotas sin interés)</option></select></div>
+      <div><label class="lbl">Costo de envío</label>
+        <select id="c_ship"><option value="buyer">A cargo del comprador</option><option value="free">Envío gratis</option></select></div>
+      <div><label class="lbl">Garantía</label>
+        <select id="c_wtype"><option>Garantía del vendedor</option><option>Sin garantía</option></select></div>
+      <div><label class="lbl">Plazo de garantía</label>
+        <div style="display:flex; gap:6px"><input id="c_wtime"><select id="c_wunit"><option>días</option><option>meses</option></select></div></div>
+      <div class="full"><label class="lbl">Paquete: alto, ancho, largo (cm) y peso (g)</label>
+        <div class="q4"><input id="c_ph"><input id="c_pw"><input id="c_pl"><input id="c_pg"></div></div>
+      <div class="full"><label class="lbl">Precio ML = (USD × cotización) ÷ divisor + suma, redondeado hacia arriba a</label>
+        <div class="q4"><input id="c_rate"><input id="c_div"><input id="c_add"><input id="c_round"></div>
+        <div class="hint">Cotización · divisor · suma · redondeo</div></div>
+      <div><label class="lbl">Stock por publicación</label><input id="c_stock"></div>
+      <div><label class="lbl">Nuevo si conservación es</label><input id="c_new"><div class="hint">Separados por coma</div></div>
+      <div><label class="lbl">Fotos por moneda</label><input id="c_ppc"></div>
+      <div><label class="lbl">Publicación de referencia (categoría)</label><input id="c_ref"></div>
+      <div class="full"><label class="lbl">URL de foto temporal</label><input id="c_temp" placeholder="https://http2.mlstatic.com/..."></div>
+    </div>
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:16px; border-top:1px solid #e6e3df; padding-top:12px; gap:10px; flex-wrap:wrap">
+      <span id="cfgMl" style="font-size:13px; color:var(--muted)"></span>
+      <div style="display:flex; gap:8px">
+        <a class="btn" href="/ml/login" style="display:inline-flex; align-items:center; text-decoration:none">Conectar con ML</a>
+        <button class="btn dark" id="cfgSave">Guardar</button>
+      </div>
+    </div>
+  </div>
+</div>
 
-    // ── helpers enable/disable ──────────────────────────────────────────────
-    function checkEnableProcessBtn() {
-      const inputs = document.querySelectorAll(".data-panel input");
-      const allEnabled = Array.from(inputs).every(input => !input.disabled);
-      processBtn.disabled = !allEnabled;
-      processBtn.style.cursor = allEnabled ? "pointer" : "not-allowed";
+<script>
+const $ = id => document.getElementById(id);
+
+// ───────────────────────── Configuración ─────────────────────────
+const DEFAULT_CFG = {
+  listing:"gold_special", ship:"buyer", wtype:"Garantía del vendedor", wtime:"7", wunit:"días",
+  ph:"10", pw:"14", pl:"1", pg:"100", rate:"1500", div:"0.84", add:"1000", round:"100",
+  stock:"1", newc:"Unc, Proof", ppc:"2", ref:"MLA850675222",
+  temp:"https://http2.mlstatic.com/D_NQ_NP_697806-MLA88371869892_072025-F.jpg"
+};
+const CFG_FIELDS = { listing:"c_listing", ship:"c_ship", wtype:"c_wtype", wtime:"c_wtime", wunit:"c_wunit",
+  ph:"c_ph", pw:"c_pw", pl:"c_pl", pg:"c_pg", rate:"c_rate", div:"c_div", add:"c_add", round:"c_round",
+  stock:"c_stock", newc:"c_new", ppc:"c_ppc", ref:"c_ref", temp:"c_temp" };
+let cfg = loadCfg();
+function loadCfg(){ try { return {...DEFAULT_CFG, ...JSON.parse(localStorage.getItem("cp_cfg")||"{}")}; } catch(e){ return {...DEFAULT_CFG}; } }
+function fillCfgForm(){ for (const [k,id] of Object.entries(CFG_FIELDS)) $(id).value = cfg[k] ?? ""; }
+$("cfgOpen").onclick = () => { fillCfgForm(); $("cfgBack").classList.add("open"); };
+$("cfgClose").onclick = () => $("cfgBack").classList.remove("open");
+$("cfgBack").addEventListener("click", e => { if (e.target.id === "cfgBack") $("cfgBack").classList.remove("open"); });
+$("cfgSave").onclick = () => {
+  for (const [k,id] of Object.entries(CFG_FIELDS)) cfg[k] = $(id).value.trim();
+  try { localStorage.setItem("cp_cfg", JSON.stringify(cfg)); } catch(e) {}
+  $("cfgBack").classList.remove("open");
+  renderTray();
+};
+const num = s => parseFloat(String(s ?? "").replace(",", ".")) || 0;
+
+// ───────────────────────── Estado ML ─────────────────────────
+async function checkML(){
+  try {
+    const r = await fetch("/ml/status"); const s = await r.json();
+    if (s.connected) { $("mlPill").textContent = "ML: " + s.nickname; $("mlPill").className = "pill on"; $("cfgMl").textContent = "Conectado a ML: " + s.nickname; }
+    else { $("mlPill").innerHTML = '<a href="/ml/login" style="color:inherit">Conectar con ML</a>'; $("mlPill").className = "pill"; $("cfgMl").textContent = "Sin conexión con ML"; }
+  } catch(e) { $("mlPill").textContent = "ML: sin respuesta"; }
+}
+checkML();
+
+// ───────────────────────── Mensajes ─────────────────────────
+function msg(id, type, text, html){ const el = $(id); el.className = "msg " + type; if (html) el.innerHTML = text; else el.textContent = text; }
+function clearMsg(id){ $(id).className = "msg"; $(id).textContent = ""; }
+
+// ───────────────────────── Captura ─────────────────────────
+let capFile = null;
+function setCapture(file){ capFile = file; $("capDrop").textContent = "✓ Captura cargada"; $("capDrop").classList.add("loaded"); }
+$("capDrop").onclick = () => $("capFile").click();
+$("capFile").onchange = e => { if (e.target.files[0]) setCapture(e.target.files[0]); };
+["dragenter","dragover"].forEach(ev => $("capDrop").addEventListener(ev, e => { e.preventDefault(); $("capDrop").classList.add("hover"); }));
+["dragleave","drop"].forEach(ev => $("capDrop").addEventListener(ev, e => { e.preventDefault(); $("capDrop").classList.remove("hover"); }));
+$("capDrop").addEventListener("drop", e => { const f = e.dataTransfer.files?.[0]; if (f) setCapture(f); });
+document.addEventListener("paste", e => {
+  if (["INPUT","TEXTAREA"].includes(document.activeElement?.tagName)) return;
+  for (const it of (e.clipboardData?.items || [])) {
+    if (it.type.startsWith("image/")) { const b = it.getAsFile(); if (b) { setCapture(new File([b], "captura.png", {type:b.type})); e.preventDefault(); } break; }
+  }
+});
+const NUMISTA_KEYS = ["pais","valor","referencia","metal","diametro","peso"];
+$("capBtn").onclick = async () => {
+  if (!capFile) return msg("dataMsg","err","Primero arrastrá o pegá la captura.");
+  msg("dataMsg","info","Leyendo captura…");
+  const fd = new FormData(); fd.append("image", capFile);
+  try {
+    const r = await fetch("/extract", {method:"POST", body:fd}); const d = await r.json();
+    NUMISTA_KEYS.forEach(k => { if (d[k]) $(k).value = d[k]; });
+    d.error ? msg("dataMsg","err",d.error) : msg("dataMsg","ok","Datos leídos de la captura.");
+  } catch(e) { msg("dataMsg","err","Error leyendo la captura: " + e); }
+};
+
+// ───────────────────────── Numista ─────────────────────────
+async function traerNumista(){
+  const id = $("numistaId").value.replace(/\D/g, "");
+  if (!id) return msg("dataMsg","err","Ingresá el número N# de Numista.");
+  msg("dataMsg","info","Consultando Numista N# " + id + "…");
+  try {
+    const r = await fetch("/numista/" + id); const d = await r.json();
+    if (!r.ok) return msg("dataMsg","err", d.error || "Error consultando Numista");
+    NUMISTA_KEYS.forEach(k => { $(k).value = d[k] || ""; });
+    if (d.conmemorativa) $("conmemorativa").value = d.conmemorativa;
+    msg("dataMsg","ok","Numista: " + (d.titulo_numista || "datos cargados"));
+  } catch(e) { msg("dataMsg","err","Error consultando Numista: " + e); }
+}
+$("numistaBtn").onclick = traerNumista;
+$("numistaId").addEventListener("keydown", e => { if (e.key === "Enter") traerNumista(); });
+
+// ───────────────────────── Marca / Modelo (No aplica) ─────────────────────────
+[["marca","marcaNa"],["modelo","modeloNa"]].forEach(([inp, ck]) => {
+  $(ck).onchange = () => { $(inp).disabled = $(ck).checked; $(inp).value = $(ck).checked ? "No aplica" : ""; if (!$(ck).checked) $(inp).focus(); };
+});
+$("conservacion").addEventListener("change", () => { if ($("conservacion").value.trim() === "Proof") $("tipoMoneda").value = "Proof"; });
+
+// ───────────────────────── Bandeja de fotos ─────────────────────────
+let tray = [];        // {file, url, used}
+let selected = [];    // índices de tray asignados a la moneda actual
+const processed = new Map(); // índice -> Blob sin fondo
+
+function addPhotos(files){
+  const imgs = [...files].filter(f => f.type.startsWith("image/"));
+  imgs.sort((a,b) => a.name.localeCompare(b.name, undefined, {numeric:true}));
+  imgs.forEach(f => tray.push({file:f, url:URL.createObjectURL(f), used:false}));
+  autoSelect(); renderTray();
+}
+function autoSelect(){
+  const n = Math.max(1, parseInt(cfg.ppc) || 2);
+  selected = [];
+  for (let i = 0; i < tray.length && selected.length < n; i++) if (!tray[i].used) selected.push(i);
+}
+function renderTray(){
+  const box = $("tray"); box.innerHTML = "";
+  const n = Math.max(1, parseInt(cfg.ppc) || 2);
+  tray.forEach((t, i) => {
+    const d = document.createElement("div");
+    d.className = "thumb" + (t.used ? " used" : "") + (selected.includes(i) ? " sel" : "");
+    const img = document.createElement("img"); img.src = t.url; img.alt = "";
+    const cap = document.createElement("div"); cap.textContent = (Math.floor(i / n) + 1) + (i % n === 0 ? " A" : i % n === 1 ? " R" : " +");
+    d.append(img, cap);
+    d.onclick = () => { if (t.used) return; selected = selected.includes(i) ? selected.filter(x => x !== i) : [...selected, i].sort((a,b)=>a-b); renderTray(); };
+    box.append(d);
+  });
+  const pend = tray.filter(t => !t.used).length;
+  $("trayInfo").textContent = tray.length ? `${tray.length} fotos · ${pend} pendientes` : "Sin fotos";
+  $("trayDrop").style.display = tray.length ? "none" : "block";
+  renderPubPhotos();
+}
+async function photoBlob(i){
+  if (!$("optBg").checked) return tray[i].file;
+  if (processed.has(i)) return processed.get(i);
+  const fd = new FormData(); fd.append("image", tray[i].file);
+  const r = await fetch("/bg-remove", {method:"POST", body:fd});
+  if (!r.ok) throw new Error("No se pudo quitar el fondo de " + tray[i].file.name + ". Destildá 'Quitar fondo' para usar la original.");
+  const b = await r.blob(); processed.set(i, b); return b;
+}
+async function renderPubPhotos(){
+  const box = $("pubPhotos"); box.innerHTML = "";
+  if ($("optTemp").checked) { const img = document.createElement("img"); img.src = cfg.temp; img.title = "Foto temporal"; box.append(img); return; }
+  for (const i of selected) {
+    const img = document.createElement("img"); img.src = tray[i].url; img.title = tray[i].file.name; box.append(img);
+    if ($("optBg").checked) photoBlob(i).then(b => { img.src = URL.createObjectURL(b); }).catch(() => { img.style.borderColor = "#c33"; });
+  }
+}
+$("optBg").onchange = renderPubPhotos;
+$("optTemp").onchange = renderPubPhotos;
+$("trayAdd").onclick = () => $("trayFile").click();
+$("trayDrop").onclick = () => $("trayFile").click();
+$("trayFile").onchange = e => { addPhotos(e.target.files); e.target.value = ""; };
+$("trayClear").onclick = () => { tray = []; selected = []; processed.clear(); renderTray(); };
+["dragenter","dragover"].forEach(ev => document.querySelector("main").addEventListener(ev, e => { if (e.dataTransfer?.types?.includes("Files")) { e.preventDefault(); $("trayDrop").classList.add("hover"); } }));
+["dragleave","drop"].forEach(ev => document.querySelector("main").addEventListener(ev, e => { $("trayDrop").classList.remove("hover"); }));
+document.querySelector("main").addEventListener("drop", e => { if (e.dataTransfer?.files?.length) { e.preventDefault(); addPhotos(e.dataTransfer.files); } });
+
+// ───────────────────────── Procesar info ─────────────────────────
+const CONS_MAP = { "P":"pobre","F -":"buena -","F":"buena","F +":"buena +","VF -":"muy buena -","VF":"muy buena","VF +":"muy buena +",
+  "XF -":"excelente -","XF":"excelente","XF +":"excelente +","Unc -":"nueva sin uso -","Unc":"nueva sin uso","Proof":"" };
+const PRICE_CODE = { "0":"O","1":"M","2":"U","3":"R","4":"C","5":"I","6":"E","7":"L","8":"A","9":"G", ",":"-", ".":"-" };
+const v = id => $(id).value.trim();
+let computed = null;
+
+function computePrice(){
+  const usd = num(v("precio"));
+  let p = (usd * num(cfg.rate)) / (num(cfg.div) || 1) + num(cfg.add);
+  const r = num(cfg.round) || 1;
+  return Math.ceil(p / r) * r;
+}
+function computeSku(){
+  const precio = num(v("precio")), costo = num(v("costo"));
+  if (!costo) return "";
+  if (costo >= precio) throw new Error("El costo es mayor o igual al precio: no se puede generar el SKU.");
+  const ganancia = Math.round((precio - costo) * 10) / 10;
+  const fmt = n => String(n).replace(".", "P");
+  return `X${fmt(costo)}Z${fmt(ganancia)}`;
+}
+function isNew(){ const list = (cfg.newc || "").split(",").map(s => s.trim().toLowerCase()).filter(Boolean); return list.includes(v("conservacion").toLowerCase()); }
+
+$("processBtn").onclick = () => {
+  clearMsg("pubMsg");
+  const req = ["pais","valor","referencia","fecha","conservacion","precio"];
+  const falta = req.filter(k => !v(k));
+  if (falta.length) return msg("pubMsg","err","Faltan datos: " + falta.join(", "));
+  let sku;
+  try { sku = computeSku(); } catch(e) { return msg("pubMsg","err", e.message); }
+
+  let t = `${v("pais")} - ${v("valor")} - Año ${v("fecha")} - ${v("referencia")}`;
+  if (v("fisher")) t += ` - ${v("fisher")}`;
+  $("titulo").value = t;
+
+  const cons = v("conservacion"), consTxt = CONS_MAP[cons] ? ` (${CONS_MAP[cons]})` : "";
+  let desc = `Moneda de ${v("pais").toUpperCase()} de ${v("valor").toUpperCase()} del año ${v("fecha")}. Conservación: ${cons}${consTxt}. Catalogación: ${v("referencia")}.`;
+  if (v("metal")) desc += ` Metal: ${v("metal")}.`;
+  if (v("diametro")) desc += ` Diámetro: ${v("diametro")}.`;
+  if (v("peso")) desc += ` Peso: ${v("peso")}.`;
+  if (v("diseno")) desc += ` Diseño: ${v("diseno")}.`;
+  if (v("conmemorativa")) desc += ` Conmemorativa: ${v("conmemorativa")}.`;
+  desc += `\n\nCODIGO: ` + v("precio").split("").map(ch => PRICE_CODE[ch] || ch).join("");
+  $("descripcion").value = desc;
+
+  computed = { price: computePrice(), sku, condition: isNew() ? "new" : "used" };
+  $("precioML").textContent = "$ " + computed.price.toLocaleString("es-AR");
+  $("sku").textContent = sku || "—";
+  $("condicion").textContent = computed.condition === "new" ? "Nuevo" : "Usado";
+  updateTitleCount();
+};
+function updateTitleCount(){ const n = $("titulo").value.length; $("titleCount").textContent = n ? `(${n}/60)` : ""; $("titleCount").style.color = n > 60 ? "var(--err)" : ""; }
+$("titulo").addEventListener("input", updateTitleCount);
+
+// ───────────────────────── Publicar ─────────────────────────
+async function send(validateOnly){
+  if (!computed || !v("titulo") || !v("descripcion")) return msg("pubMsg","err","Primero tocá 'Procesar info'.");
+  if (!$("optTemp").checked && !selected.length) return msg("pubMsg","err","No hay fotos asignadas a esta moneda. Cargá las fotos del lote o tildá 'Usar foto temporal'.");
+  if ($("titulo").value.length > 60) return msg("pubMsg","err","El título supera los 60 caracteres que permite ML. Acortalo antes de publicar.");
+
+  const data = {
+    validate_only: validateOnly,
+    title: v("titulo"), description: $("descripcion").value.trim(),
+    price: computed.price, sku: computed.sku, condition: computed.condition,
+    attrs: {
+      anio: v("fecha"), origen: v("pais"), metal: v("metal"), valor: v("valor"),
+      conmemorativa: v("conmemorativa"), tipo_moneda: $("tipoMoneda").value,
+      marca: v("marca"), marca_na: $("marcaNa").checked, modelo: v("modelo"), modelo_na: $("modeloNa").checked,
+    },
+    config: {
+      listing_type: cfg.listing, free_shipping: cfg.ship === "free",
+      warranty_type: cfg.wtype, warranty_time: cfg.wtime, warranty_unit: cfg.wunit,
+      package: { alto: cfg.ph, ancho: cfg.pw, largo: cfg.pl, peso: cfg.pg },
+      stock: parseInt(cfg.stock) || 1, ref_item: cfg.ref, temp_photo_url: cfg.temp,
+    },
+  };
+  const fd = new FormData();
+  $("publishBtn").disabled = $("validateBtn").disabled = true;
+  try {
+    if (!$("optTemp").checked) {
+      msg("pubMsg","info", $("optBg").checked ? "Preparando fotos (quitando fondo)…" : "Preparando fotos…");
+      for (let k = 0; k < selected.length; k++) fd.append("photo" + k, await photoBlob(selected[k]), `foto${k}.jpg`);
     }
+    fd.append("data", JSON.stringify(data));
+    msg("pubMsg","info", validateOnly ? "Validando con Mercado Libre…" : "Publicando en Mercado Libre…");
+    const r = await fetch("/ml/publish", {method:"POST", body:fd}); const d = await r.json();
+    if (d.need_login) return msg("pubMsg","err",'No hay conexión con ML. <a href="/ml/login">Conectar con ML</a>', true);
+    if (!d.ok) return msg("pubMsg","err","ML rechazó la publicación:\n" + d.error);
+    if (validateOnly) return msg("pubMsg","ok","✓ ML validó la publicación sin errores (no se publicó). Categoría: " + d.category_id);
+    msg("pubMsg","ok", `✓ Publicada <b>${d.id}</b> · ${d.description_ok ? "descripción verificada" : "⚠ revisá la descripción en ML"} · <a href="${d.permalink}" target="_blank" rel="noopener">ver publicación</a>`, true);
+    selected.forEach(i => tray[i].used = true);
+    resetCoin(); autoSelect(); renderTray();
+  } catch(e) {
+    msg("pubMsg","err", String(e.message || e));
+  } finally {
+    $("publishBtn").disabled = $("validateBtn").disabled = false;
+  }
+}
+$("validateBtn").onclick = () => send(true);
+$("publishBtn").onclick = () => send(false);
 
-    function checkEnableExcelBtn() {
-      if (!titulo.disabled && titulo.value.trim() !== "" &&
-          !descripcion.disabled && descripcion.value.trim() !== "") {
-        excelBtn.disabled = false;
-        excelBtn.style.cursor = "pointer";
-      }
-    }
+// ───────────────────────── Limpiar ─────────────────────────
+function resetCoin(){
+  ["pais","valor","referencia","metal","diametro","peso","fecha","conservacion","fisher","diseno","precio","costo","conmemorativa","titulo","descripcion","numistaId"].forEach(k => $(k).value = "");
+  $("tipoMoneda").value = "Calidad de Circulación";
+  ["marca","modelo"].forEach(k => { $(k + "Na").checked = true; $(k).disabled = true; $(k).value = "No aplica"; });
+  computed = null; $("precioML").textContent = $("sku").textContent = $("condicion").textContent = "—";
+  capFile = null; $("capDrop").innerHTML = "&#128247; Captura"; $("capDrop").classList.remove("loaded");
+  clearMsg("dataMsg"); updateTitleCount();
+}
+$("clearBtn").onclick = () => { resetCoin(); clearMsg("pubMsg"); };
 
-    function updateDownloadBtn() {
-      rowCounter.textContent = rowCount;
-      if (mlWorkbook && rowCount > 0) {
-        downloadBtn.disabled = false;
-        downloadBtn.style.cursor = "pointer";
-      } else {
-        downloadBtn.disabled = true;
-        downloadBtn.style.cursor = "not-allowed";
-      }
-    }
-
-    // ── clear ───────────────────────────────────────────────────────────────
-    clearBtn.addEventListener("click", () => {
-      currentFile = null;
-      placeholder.style.display = "inline";
-      filenameSpan.style.display = "none";
-      filenameSpan.textContent = "";
-      dropzone.classList.remove("loaded", "hover");
-
-      getDataBtn.disabled = true;
-      getDataBtn.style.cursor = "not-allowed";
-
-      const inputs = document.querySelectorAll(".data-panel input");
-      inputs.forEach(input => {
-        input.disabled = true;
-        input.value = "";
-      });
-
-      processBtn.disabled = true;
-      processBtn.style.cursor = "not-allowed";
-
-      titulo.disabled = true;
-      titulo.value = "";
-      descripcion.disabled = true;
-      descripcion.value = "";
-
-      excelBtn.disabled = true;
-      excelBtn.style.cursor = "not-allowed";
-
-      const costoInput = document.getElementById("costoInput");
-      costoInput.value = "";
-      costoInput.disabled = true;
-    });
-
-    // ── dropzone capturas ───────────────────────────────────────────────────
-    ["dragenter","dragover"].forEach(e => dropzone.addEventListener(e, ev => { ev.preventDefault(); ev.stopPropagation(); dropzone.classList.add("hover"); }));
-    ["dragleave","drop"].forEach(e => dropzone.addEventListener(e, ev => { ev.preventDefault(); ev.stopPropagation(); dropzone.classList.remove("hover"); }));
-
-    dropzone.addEventListener("drop", e => {
-      const file = e.dataTransfer.files?.[0];
-      if (file) {
-        currentFile = file;
-        placeholder.style.display = "none";
-        filenameSpan.textContent = "✓ Captura Agregada.png";
-        filenameSpan.style.display = "inline";
-        dropzone.classList.add("loaded");
-        getDataBtn.disabled = false;
-        getDataBtn.style.cursor = "pointer";
-      }
-    });
-
-    document.addEventListener("paste", e => {
-      // Si el foco está en el dropzoneURL, capturamos el texto pegado como URL
-      if (document.activeElement === dropzoneURL || document.activeElement === urlHiddenInput) {
-        const text = e.clipboardData?.getData("text") || "";
-        if (text.trim()) {
-          activeURL = text.trim();
-          urlPlaceholder.style.display = "none";
-          urlDisplay.style.display = "inline";
-          dropzoneURL.classList.add("loaded");
-        }
-        e.preventDefault();
-        return;
-      }
-
-      // Comportamiento original: pegar imagen para captura
-      const items = e.clipboardData?.items || [];
-      for (const item of items) {
-        if (item.type.startsWith("image/")) {
-          const blob = item.getAsFile();
-          if (blob) {
-            currentFile = new File([blob], "captura.png", { type: blob.type });
-            placeholder.style.display = "none";
-            filenameSpan.textContent = "✓ Captura Agregada.png";
-            filenameSpan.style.display = "inline";
-            dropzone.classList.add("loaded");
-            getDataBtn.disabled = false;
-            getDataBtn.style.cursor = "pointer";
-            break;
-          }
-        }
-      }
-    });
-
-    // ── dropzone URL: foco al hacer click ──────────────────────────────────
-    dropzoneURL.addEventListener("click", () => {
-      dropzoneURL.focus();
-    });
-
-    // ── dropzone template ML ────────────────────────────────────────────────
-    ["dragenter","dragover"].forEach(e => dropzoneML.addEventListener(e, ev => { ev.preventDefault(); ev.stopPropagation(); dropzoneML.classList.add("hover"); }));
-    ["dragleave","drop"].forEach(e => dropzoneML.addEventListener(e, ev => { ev.preventDefault(); ev.stopPropagation(); dropzoneML.classList.remove("hover"); }));
-
-    dropzoneML.addEventListener("drop", e => {
-      const file = e.dataTransfer.files?.[0];
-      if (file && file.name.match(/\.xlsx$/i)) {
-        loadMLTemplate(file);
-      } else {
-        alert("Por favor arrastrá un archivo .xlsx");
-      }
-    });
-
-    function loadMLTemplate(file) {
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        try {
-          mlWorkbook = XLSX.read(e.target.result, { type: "array" });
-          mlSheetName = "Monedas";
-          pendingRows = [];
-          rowCount = 0;
-          mlPlaceholder.style.display = "none";
-          mlFilename.textContent = "✓ " + file.name;
-          mlFilename.style.display = "inline";
-          dropzoneML.classList.add("loaded");
-          updateDownloadBtn();
-        } catch(err) {
-          alert("No se pudo leer el archivo. Asegurate que sea un .xlsx válido.");
-        }
-      };
-      reader.readAsArrayBuffer(file);
-    }
-
-    // ── obtener datos ───────────────────────────────────────────────────────
-    getDataBtn.addEventListener("click", async () => {
-      if (!currentFile) return;
-      const formData = new FormData();
-      formData.append("image", currentFile);
-      try {
-        const res = await fetch("/extract", { method: "POST", body: formData });
-        const data = await res.json();
-        const inputs = document.querySelectorAll(".data-panel input");
-        const keys = ["pais","valor","referencia","metal","diametro","fecha","conservacion","fisher","diseno","precio"];
-        inputs.forEach((input, i) => {
-          input.disabled = false;
-          if (data[keys[i]]) input.value = data[keys[i]];
-        });
-        document.getElementById("costoInput").disabled = false;
-        checkEnableProcessBtn();
-      } catch(err) {
-        console.error("Error al obtener datos:", err);
-      }
-    });
-
-    // ── procesar info ───────────────────────────────────────────────────────
-    processBtn.addEventListener("click", () => {
-      const inputs = document.querySelectorAll(".data-panel input");
-      const getVal = (name) => {
-        const keys = ["pais","valor","referencia","metal","diametro","fecha","conservacion","fisher","diseno","precio"];
-        return inputs[keys.indexOf(name)].value.trim();
-      };
-
-      let tituloText = `${getVal("pais")} - ${getVal("valor")} - Año ${getVal("fecha")} - ${getVal("referencia")}`;
-      if (getVal("fisher")) tituloText += ` - ${getVal("fisher")}`;
-
-      titulo.disabled = false;
-      titulo.value = tituloText;
-
-      const consMap = {
-        "P": "pobre",
-        "F -": "buena -",
-        "F": "buena",
-        "F +": "buena +",
-        "VF -": "muy buena -",
-        "VF": "muy buena",
-        "VF +": "muy buena +",
-        "XF -": "excelente -",
-        "XF": "excelente",
-        "XF +": "excelente +",
-        "Unc -": "nueva sin uso -",
-        "Unc": "nueva sin uso",
-        "Proof": ""
-      };
-
-      let consVal = getVal("conservacion");
-      let consText = consMap[consVal] ? ` (${consMap[consVal]})` : "";
-
-      let desc = `Moneda de ${getVal("pais").toUpperCase()} de ${getVal("valor").toUpperCase()} del año ${getVal("fecha")}. Conservación: ${consVal}${consText}. Catalogación: ${getVal("referencia")}. Metal: ${getVal("metal")}. Diámetro: ${getVal("diametro")}. Diseño: ${getVal("diseno")}.\n\n`;
-
-      const priceMap = { "0":"O","1":"M","2":"U","3":"R","4":"C","5":"I","6":"E","7":"L","8":"A","9":"G", ",":"-", ".":"-" };
-      let precio = getVal("precio").split("").map(ch => priceMap[ch] || ch).join("");
-      desc += `CODIGO: ${precio}`;
-
-      descripcion.disabled = false;
-      descripcion.value = desc;
-
-      checkEnableExcelBtn();
-    });
-
-    // ── agregar fila ────────────────────────────────────────────────────────
-    excelBtn.addEventListener("click", () => {
-      if (!mlWorkbook) {
-        alert("Primero arrastrá el template de ML al dropzone correspondiente.");
-        return;
-      }
-
-      const inputs = document.querySelectorAll(".data-panel input");
-      const getVal = (name) => {
-        const keys = ["pais","valor","referencia","metal","diametro","fecha","conservacion","fisher","diseno","precio"];
-        return inputs[keys.indexOf(name)].value.trim();
-      };
-
-      const tituloVal = titulo.value.trim();
-      const descVal = descripcion.value.trim();
-      const consVal = getVal("conservacion");
-      const precioVal = parseFloat(getVal("precio")) || 0;
-      const paisVal = getVal("pais");
-      const valorVal = getVal("valor");
-      const fechaVal = getVal("fecha");
-      const metalVal = getVal("metal");
-      const costoVal = parseFloat(document.getElementById("costoInput").value) || 0;
-
-      // ── SKU por costo ───────────────────────────────────────────────────
-      let skuVal = "";
-      if (costoVal > 0) {
-        if (costoVal >= precioVal) {
-          alert("El costo es mayor o igual al valor — no se puede generar el SKU.");
-          return;
-        }
-        const ganancia = Math.round((precioVal - costoVal) * 10) / 10;
-        const fmt = (n) => String(n).replace(".", "P");
-        skuVal = `X${fmt(costoVal)}Z${fmt(ganancia)}`;
-      }
-
-      const estado = consVal === "Unc" ? "Nuevo" : "Usado";
-      let calcPrecio = ((precioVal * 1500) / 0.84) + 1000;
-      calcPrecio = Math.ceil(calcPrecio / 100) * 100;
-
-      const row = [
-        "", tituloVal, "", estado, "",
-        activeURL,
-        skuVal, 1, calcPrecio, descVal, 10, 14, 1, 0.1, "", "No agregar cuotas", "", "Mercado Envíos", "A cargo del comprador", "Acepto", "Garantía del vendedor",
-        7, "días", "", Number(fechaVal.replace(",", ".")), paisVal, "", "", metalVal, "", valorVal,
-        consVal === "Proof" ? "Proof" : "Calidad de Circulación"
-      ];
-
-      pendingRows.push(row);
-      rowCount++;
-      updateDownloadBtn();
-
-      excelBtn.textContent = "✓ Fila agregada";
-      excelBtn.style.background = "#198754";
-      setTimeout(() => {
-        excelBtn.textContent = "Agregar Fila";
-        excelBtn.style.background = "#0d6efd";
-      }, 1500);
-    });
-
-    // ── descargar excel ─────────────────────────────────────────────────────
-    downloadBtn.addEventListener("click", () => {
-      if (!mlWorkbook || pendingRows.length === 0) return;
-
-      const ws = mlWorkbook.Sheets[mlSheetName];
-
-      const HEADER_ROWS = 8;
-      const range = XLSX.utils.decode_range(ws["!ref"] || "A1");
-
-      let nextRow = HEADER_ROWS;
-      for (let r = HEADER_ROWS; r <= range.e.r; r++) {
-        const cellB = ws[XLSX.utils.encode_cell({ r, c: 1 })];
-        if (!cellB || !cellB.v) { nextRow = r; break; }
-        nextRow = r + 1;
-      }
-
-      pendingRows.forEach((row, offset) => {
-        row.forEach((val, colIdx) => {
-          if (val === null || val === undefined || val === "") return;
-          const cellRef = XLSX.utils.encode_cell({ r: nextRow + offset, c: colIdx });
-          const cell = { v: val };
-          if (typeof val === "number") {
-            cell.t = "n";
-          } else {
-            cell.t = "s";
-          }
-          ws[cellRef] = cell;
-        });
-      });
-
-      const newRange = {
-        s: { r: 0, c: 0 },
-        e: { r: nextRow + pendingRows.length - 1, c: Math.max(range.e.c, 33) }
-      };
-      ws["!ref"] = XLSX.utils.encode_range(newRange);
-
-      XLSX.writeFile(mlWorkbook, "template_ML_monedas.xlsx");
-    });
-  </script>
+if (new URLSearchParams(location.search).get("ml") === "conectado") { history.replaceState(null, "", "/"); }
+renderTray();
+</script>
 </body>
 </html>
