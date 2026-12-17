@@ -495,7 +495,8 @@ async function send(validateOnly){
     if (d.need_login) return msg("pubMsg","err",'No hay conexión con ML. <a href="/ml/login">Conectar con ML</a>', true);
     if (!d.ok) return msg("pubMsg","err","ML rechazó la publicación:\n" + d.error);
     if (validateOnly) return msg("pubMsg","ok","✓ ML validó la publicación sin errores (no se publicó). Categoría: " + d.category_id);
-    msg("pubMsg","ok", `✓ Publicada <b>${d.id}</b> · ${d.description_ok ? "descripción verificada" : "⚠ revisá la descripción en ML"} · <a href="${d.permalink}" target="_blank" rel="noopener">ver publicación</a>`, true);
+    const esc = t => String(t || "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+    msg("pubMsg","ok", `✓ Publicada <b>${esc(d.id)}</b> · ${d.description_ok ? "descripción verificada" : "⚠ revisá la descripción en ML"} · <a href="${esc(d.permalink)}" target="_blank" rel="noopener">ver publicación</a>` + (d.ml_title ? `<br>Título generado por ML: <b>${esc(d.ml_title)}</b>` : ""), true);
     selected.forEach(i => tray[i].used = true);
     resetCoin(); autoSelect(); renderTray();
   } catch(e) {
