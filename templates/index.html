@@ -11,7 +11,8 @@
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--ink); font-family:"Source Sans 3","Helvetica Neue",Arial,sans-serif; font-size:14px; }
   .serif { font-family:"EB Garamond", Georgia, serif; }
-  header { display:flex; align-items:center; gap:12px; padding:14px 28px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header { border-bottom:1px solid var(--line); }
+  .head-in { max-width:1400px; margin:0 auto; padding:14px 28px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
   header img { width:44px; height:44px; display:block; }
   header .brand { font-family:"EB Garamond",Georgia,serif; letter-spacing:.3em; font-size:20px; margin-right:auto; white-space:nowrap; }
   main { max-width:1400px; margin:0 auto; padding:18px 28px 40px; }
@@ -59,6 +60,13 @@
   .msg.err { display:block; background:var(--errbg); color:var(--err); border:1px solid #e7c2c2; }
   .msg.info { display:block; background:var(--soft); color:var(--muted); border:1px solid var(--line); }
   .msg a { color:inherit; }
+  .ml-btn { display:inline-flex; align-items:center; gap:7px; text-decoration:none; }
+  .ml-btn::before { content:""; width:8px; height:8px; border-radius:50%; background:#a9a59f; }
+  .ml-btn.off { background:var(--errbg); color:var(--err); border-color:#e7c2c2; }
+  .ml-btn.off::before { background:#c94a4a; }
+  .ml-btn.off:hover { border-color:var(--err); }
+  .ml-btn.on { background:var(--okbg); color:var(--ok); border-color:#b9d7c2; cursor:default; }
+  .ml-btn.on::before { background:#3f9a5c; }
   .pill { font-size:12px; border-radius:999px; padding:5px 10px; border:1px solid var(--line); background:#fff; color:var(--muted); white-space:nowrap; }
   .pill.on { color:var(--ok); border-color:#b9d7c2; background:var(--okbg); }
   /* modal */
@@ -80,6 +88,7 @@
 <body>
 
 <header>
+ <div class="head-in">
   <img src="/static/logo_nr.png" alt="NR">
   <div class="brand">COIN PUBLISHER</div>
   <div id="capDrop" class="drop" tabindex="0" title="Arrastrá, pegá o hacé clic para elegir la captura">&#128247; Captura</div>
@@ -87,8 +96,9 @@
   <button class="btn" id="capBtn">Leer captura</button>
   <input id="numistaId" placeholder="Numista N#" style="width:120px">
   <button class="btn dark" id="numistaBtn">Traer</button>
-  <span class="pill" id="mlPill">ML: verificando…</span>
+  <a class="btn ml-btn" id="mlPill" href="/ml/login">ML: verificando…</a>
   <button class="btn" id="cfgOpen" title="Configuración">&#9881; Configuración</button>
+ </div>
 </header>
 
 <main>
@@ -257,11 +267,21 @@ const num = s => parseFloat(String(s ?? "").replace(",", ".")) || 0;
 
 // ───────────────────────── Estado ML ─────────────────────────
 async function checkML(){
+  const b = $("mlPill");
   try {
-    const r = await fetch("/ml/status"); const s = await r.json();
-    if (s.connected) { $("mlPill").textContent = "ML: " + s.nickname; $("mlPill").className = "pill on"; $("cfgMl").textContent = "Conectado a ML: " + s.nickname; }
-    else { $("mlPill").innerHTML = '<a href="/ml/login" style="color:inherit">Conectar con ML</a>'; $("mlPill").className = "pill"; $("cfgMl").textContent = "Sin conexión con ML"; }
-  } catch(e) { $("mlPill").textContent = "ML: sin respuesta"; }
+    const r = await fetch("/ml/status"); const st = await r.json();
+    if (st.connected) {
+      b.className = "btn ml-btn on"; b.textContent = "ML conectado: " + st.nickname;
+      b.removeAttribute("href"); b.title = "Conexión activa con Mercado Libre";
+      $("cfgMl").textContent = "Conectado a ML: " + st.nickname;
+    } else {
+      b.className = "btn ml-btn off"; b.textContent = "Conectar con ML";
+      b.href = "/ml/login"; b.title = "Sin conexión: clic para conectar con Mercado Libre";
+      $("cfgMl").textContent = "Sin conexión con ML";
+    }
+  } catch(e) {
+    b.className = "btn ml-btn off"; b.textContent = "ML sin respuesta"; b.href = "/ml/login";
+  }
 }
 checkML();
 
