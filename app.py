@@ -4,6 +4,8 @@ import json
 import time
 import base64
 import secrets
+import hmac
+import hashlib
 import unicodedata
 from functools import wraps
 
@@ -268,12 +270,27 @@ def ml(method, path, **kw):
     return requests.request(method, f"{ML_API}{path}", headers=headers, timeout=60, **kw)
 
 
+def _make_state():
+    """Marca firmada (no depende de cookies): momento + firma con la clave de la app. Vale 15 minutos."""
+    ts = str(int(time.time()))
+    sig = hmac.new(app.secret_key.encode(), ts.encode(), hashlib.sha256).hexdigest()[:32]
+    return f"{ts}.{sig}"
+
+
+def _check_state(state):
+    try:
+        ts, sig = state.split(".", 1)
+        good = hmac.new(app.secret_key.encode(), ts.encode(), hashlib.sha256).hexdigest()[:32]
+        return hmac.compare_digest(sig, good) and time.time() - int(ts) < 900
+    except Exception:
+        return False
+
+
 @app.route("/ml/login")
 def ml_login():
     if not (ML_CLIENT_ID and ML_REDIRECT_URI):
         return "Faltan ML_CLIENT_ID / ML_REDIRECT_URI en el servidor", 500
-    state = secrets.token_urlsafe(16)
-    session["ml_state"] = state
+    state = _make_state()
     return redirect(f"{ML_AUTH}?response_type=code&client_id={ML_CLIENT_ID}"
                     f"&redirect_uri={requests.utils.quote(ML_REDIRECT_URI, safe='')}&state={state}")
 
@@ -283,8 +300,8 @@ def ml_callback():
     code = request.args.get("code")
     if not code:
         return f"Mercado Libre no devolvió el código: {request.args.get('error_description', '')}", 400
-    if request.args.get("state") != session.get("ml_state"):
-        return "La conexión no coincide con la sesión. Volvé a la app y tocá 'Conectar con ML' de nuevo.", 400
+    if not _check_state(request.args.get("state", "")):
+        return "El link de conexión venció o no es válido. Volvé a la app y tocá 'Conectar con ML' de nuevo.", 400
     r = requests.post(f"{ML_API}/oauth/token", data={
         "grant_type": "authorization_code",
         "client_id": ML_CLIENT_ID,
