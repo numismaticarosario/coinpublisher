@@ -377,6 +377,18 @@ def attr_value(attr, value, no_aplica=False):
     return {"id": attr["id"], "value_name": str(value)}
 
 
+def _ml_causes(r):
+    """Separa errores y advertencias de una respuesta de validación de ML."""
+    errs, warns = [], []
+    try:
+        for c in r.json().get("cause", []):
+            line = f"{c.get('code')}: {c.get('message')}"
+            (warns if c.get("type") == "warning" else errs).append(line)
+    except Exception:
+        pass
+    return errs, warns
+
+
 # =============================================================================
 # Mercado Libre: publicar
 # =============================================================================
@@ -396,16 +408,13 @@ def ml_publish():
         # --- Fotos ---
         pictures = []
         files = [request.files[k] for k in sorted(request.files) if k.startswith("photo")]
-        if files and not validate_only:
+        if files:
             for f in files:
                 up = ml("POST", "/pictures/items/upload",
                         files={"file": (f.filename or "foto.jpg", f.read(), f.mimetype or "image/jpeg")})
                 if up.status_code not in (200, 201):
                     return jsonify({"ok": False, "error": f"Error subiendo foto: {up.text[:300]}"}), 400
                 pictures.append({"id": up.json()["id"]})
-        elif files and validate_only:
-            pictures = [{"source": cfg.get("temp_photo_url") or
-                         "https://http2.mlstatic.com/D_NQ_NP_697806-MLA88371869892_072025-F.jpg"}]
         else:
             url = cfg.get("temp_photo_url")
             if not url:
@@ -480,7 +489,10 @@ def ml_publish():
             r = post("/items/validate", item)
             if r.status_code == 204:
                 return jsonify({"ok": True, "validated": True, "category_id": info["category_id"]})
-            return jsonify({"ok": False, "error": r.text[:1500], "sent": item}), 400
+            errs, warns = _ml_causes(r)
+            if not errs and warns:
+                return jsonify({"ok": True, "validated": True, "category_id": info["category_id"], "warnings": warns})
+            return jsonify({"ok": False, "error": "\n".join(errs) or r.text[:1500], "warnings": warns}), 400
 
         r = post("/items", item)
         if r.status_code not in (200, 201):
