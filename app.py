@@ -450,7 +450,8 @@ def ml_publish():
             sale_terms.append({"id": "WARRANTY_TYPE", "value_name": "Sin garantía"})
 
         item = {
-            "title": d["title"][:60],
+            # Cuenta en modelo "User Products": se envía family_name y ML genera el título.
+            "family_name": d["title"][:60],
             "category_id": info["category_id"],
             "price": d["price"],
             "currency_id": "ARS",
@@ -466,13 +467,22 @@ def ml_publish():
             "description": {"plain_text": d["description"]},
         }
 
+        def post(path, body):
+            r = ml("POST", path, json=body)
+            # si la cuenta NO estuviera en User Products, ML pide "title": se reintenta con title
+            if r.status_code == 400 and "title" in r.text and "required" in r.text and "title" not in body:
+                body = {**body, "title": d["title"][:60]}
+                body.pop("family_name", None)
+                r = ml("POST", path, json=body)
+            return r
+
         if validate_only:
-            r = ml("POST", "/items/validate", json=item)
+            r = post("/items/validate", item)
             if r.status_code == 204:
                 return jsonify({"ok": True, "validated": True, "category_id": info["category_id"]})
             return jsonify({"ok": False, "error": r.text[:1500], "sent": item}), 400
 
-        r = ml("POST", "/items", json=item)
+        r = post("/items", item)
         if r.status_code not in (200, 201):
             return jsonify({"ok": False, "error": r.text[:1500]}), 400
         res = r.json()
@@ -489,7 +499,7 @@ def ml_publish():
             ml("POST", f"/items/{item_id}/description", json={"plain_text": d["description"]})
 
         return jsonify({"ok": True, "id": item_id, "permalink": res.get("permalink"),
-                        "description_ok": desc_ok})
+                        "description_ok": desc_ok, "ml_title": res.get("title", "")})
 
     except PermissionError as e:
         return jsonify({"ok": False, "error": str(e), "need_login": True}), 401
