@@ -246,7 +246,7 @@ const DEFAULT_CFG = {
   listing:"gold_special", ship:"buyer", wtype:"Garantía del vendedor", wtime:"7", wunit:"días",
   ph:"10", pw:"14", pl:"1", pg:"100", rate:"1500", div:"0.84", add:"1000", round:"100",
   stock:"1", newc:"Unc, Proof", ppc:"2", ref:"MLA850675222",
-  temp:"https://http2.mlstatic.com/D_NQ_NP_697806-MLA88371869892_072025-F.jpg"
+  temp:""
 };
 const CFG_FIELDS = { listing:"c_listing", ship:"c_ship", wtype:"c_wtype", wtime:"c_wtime", wunit:"c_wunit",
   ph:"c_ph", pw:"c_pw", pl:"c_pl", pg:"c_pg", rate:"c_rate", div:"c_div", add:"c_add", round:"c_round",
@@ -493,8 +493,10 @@ async function send(validateOnly){
     msg("pubMsg","info", validateOnly ? "Validando con Mercado Libre…" : "Publicando en Mercado Libre…");
     const r = await fetch("/ml/publish", {method:"POST", body:fd}); const d = await r.json();
     if (d.need_login) return msg("pubMsg","err",'No hay conexión con ML. <a href="/ml/login">Conectar con ML</a>', true);
-    if (!d.ok) return msg("pubMsg","err","ML rechazó la publicación:\n" + d.error);
-    if (validateOnly) return msg("pubMsg","ok","✓ ML validó la publicación sin errores (no se publicó). Categoría: " + d.category_id);
+    if (!d.ok) return msg("pubMsg","err","ML rechazó la publicación:\n" + d.error
+      + (d.warnings && d.warnings.length ? "\n\nAdvertencias (no impiden publicar):\n• " + d.warnings.join("\n• ") : ""));
+    if (validateOnly) return msg("pubMsg","ok","✓ ML validó la publicación sin errores (no se publicó). Categoría: " + d.category_id
+      + (d.warnings && d.warnings.length ? "\n\nAdvertencias de ML (no impiden publicar):\n• " + d.warnings.join("\n• ") : ""));
     const esc = t => String(t || "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
     msg("pubMsg","ok", `✓ Publicada <b>${esc(d.id)}</b> · ${d.description_ok ? "descripción verificada" : "⚠ revisá la descripción en ML"} · <a href="${esc(d.permalink)}" target="_blank" rel="noopener">ver publicación</a>` + (d.ml_title ? `<br>Título generado por ML: <b>${esc(d.ml_title)}</b>` : ""), true);
     selected.forEach(i => tray[i].used = true);
