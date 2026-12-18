@@ -41,7 +41,10 @@
   .drop.hover { border-color:var(--ink); }
   .drop.loaded { border-style:solid; border-color:var(--ok); color:var(--ok); }
   #tray { display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; min-height:20px; }
-  .thumb { width:74px; text-align:center; font-size:11px; color:var(--muted); cursor:pointer; }
+  .thumb { width:74px; text-align:center; font-size:11px; color:var(--muted); cursor:pointer; position:relative; }
+  .thumb .del { position:absolute; top:-6px; right:-6px; width:22px; height:22px; border-radius:50%; border:1px solid var(--line); background:#fff; color:var(--ink); font-size:14px; line-height:20px; padding:0; cursor:pointer; display:flex; align-items:center; justify-content:center; opacity:.85; }
+  .thumb .del:hover { background:var(--errbg); color:var(--err); border-color:#e7c2c2; opacity:1; }
+  .thumb.used .del { opacity:1; }
   .thumb img { width:74px; height:74px; object-fit:cover; border-radius:8px; display:block; border:2px solid transparent; }
   .thumb.sel img { border-color:var(--ink); }
   .thumb.used { opacity:.3; }
@@ -361,7 +364,11 @@ function renderTray(){
     d.className = "thumb" + (t.used ? " used" : "") + (selected.includes(i) ? " sel" : "");
     const img = document.createElement("img"); img.src = t.url; img.alt = "";
     const cap = document.createElement("div"); cap.textContent = (Math.floor(i / n) + 1) + (i % n === 0 ? " A" : i % n === 1 ? " R" : " +");
-    d.append(img, cap);
+    const del = document.createElement("button");
+    del.className = "del"; del.type = "button"; del.textContent = "×";
+    del.title = "Quitar esta foto del lote"; del.setAttribute("aria-label", "Quitar foto " + t.file.name);
+    del.onclick = ev => { ev.stopPropagation(); removePhoto(i); };
+    d.append(img, cap, del);
     d.onclick = () => { if (t.used) return; selected = selected.includes(i) ? selected.filter(x => x !== i) : [...selected, i].sort((a,b)=>a-b); renderTray(); };
     box.append(d);
   });
@@ -369,6 +376,23 @@ function renderTray(){
   $("trayInfo").textContent = tray.length ? `${tray.length} fotos · ${pend} pendientes` : "Sin fotos";
   $("trayDrop").style.display = tray.length ? "none" : "block";
   renderPubPhotos();
+}
+function removePhoto(i){
+  URL.revokeObjectURL(tray[i].url);
+  tray.splice(i, 1);
+  // reacomodar las fotos ya procesadas (sin fondo) a sus nuevos índices
+  const moved = new Map();
+  processed.forEach((b, k) => { if (k < i) moved.set(k, b); else if (k > i) moved.set(k - 1, b); });
+  processed.clear(); moved.forEach((b, k) => processed.set(k, b));
+  // reacomodar la selección de la moneda actual
+  selected = selected.filter(k => k !== i).map(k => k > i ? k - 1 : k);
+  if (!selected.length) autoSelect();
+  else {  // completar con las fotos siguientes sin usar, para que la moneda conserve sus fotos
+    const n = Math.max(1, parseInt(cfg.ppc) || 2);
+    for (let k = Math.max(...selected) + 1; k < tray.length && selected.length < n; k++)
+      if (!tray[k].used && !selected.includes(k)) selected.push(k);
+  }
+  renderTray();
 }
 async function photoBlob(i){
   if (!$("optBg").checked) return tray[i].file;
