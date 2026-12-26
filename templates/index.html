@@ -85,6 +85,12 @@
   #lightbox.open { display:flex; }
   #lightbox img { max-width:min(90vw, 1200px); max-height:80vh; background:#fff; border-radius:6px; }
   #lightbox .bar { display:flex; gap:10px; align-items:center; color:#efeeec; font-size:13px; }
+  /* instagram */
+  .ig-card { flex:1; display:flex; flex-direction:column; }
+  .ig-drop { border:1px dashed #a9a59f; border-radius:8px; min-height:92px; flex:1; padding:10px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:center; text-align:center; color:var(--muted); font-size:13px; cursor:pointer; margin-bottom:0; }
+  .ig-drop.hover { border-color:var(--ink); background:#faf9f7; }
+  .ig-drop .thumb { cursor:default; }
+  .ig-bar { display:flex; gap:8px; margin-top:9px; }
   @media (max-width: 980px) { .grid-main, .grid-2 { grid-template-columns:1fr; } }
 </style>
 </head>
@@ -126,6 +132,7 @@
   </div>
 
   <div class="grid-main">
+    <div class="stack">
     <!-- DATOS NUMISTA -->
     <div class="card">
       <p class="sec">Datos Numista</p>
@@ -136,6 +143,22 @@
       <div class="f"><label class="lbl">Diámetro</label><input id="diametro"></div>
       <div class="f"><label class="lbl">Peso</label><input id="peso"></div>
       <div class="msg" id="dataMsg"></div>
+    </div>
+    <!-- INSTAGRAM -->
+    <div class="card ig-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px">
+        <p class="sec" style="margin:0">Instagram</p>
+        <span class="pill" id="igPill">verificando…</span>
+      </div>
+      <div class="row2" style="margin-bottom:9px"><div><label class="lbl">País</label><input id="igPais"></div><div><label class="lbl">Año</label><input id="igAnio"></div></div>
+      <div id="igDrop" class="ig-drop" tabindex="0"></div>
+      <input type="file" id="igFile" accept="image/*" multiple hidden>
+      <div class="ig-bar">
+        <button class="btn" id="igClear" style="flex:1">Limpiar</button>
+        <button class="btn dark" id="igPublish" style="flex:2">Publicar en Instagram</button>
+      </div>
+      <div class="msg" id="igMsg"></div>
+    </div>
     </div>
 
     <div class="stack">
@@ -174,7 +197,7 @@
       </div>
 
       <!-- PUBLICACIÓN -->
-      <div class="card">
+      <div class="card" style="flex:1">
         <p class="sec">Publicación</p>
         <div class="f"><label class="lbl">Título <span id="titleCount"></span></label><input id="titulo"></div>
         <div class="f"><label class="lbl">Descripción</label><textarea id="descripcion" rows="7"></textarea></div>
@@ -230,6 +253,8 @@
       <div><label class="lbl">Fotos por moneda</label><input id="c_ppc"></div>
       <div><label class="lbl">Publicación de referencia (categoría)</label><input id="c_ref"></div>
       <div class="full"><label class="lbl">URL de foto temporal</label><input id="c_temp" placeholder="https://http2.mlstatic.com/..."></div>
+      <div class="full"><label class="lbl">Texto estándar de Instagram</label><textarea id="c_igtext" rows="6"></textarea>
+        <div class="hint">{pais} y {año} se reemplazan por lo que escribas en la tarjeta</div></div>
     </div>
     <div style="display:flex; justify-content:space-between; align-items:center; margin-top:16px; border-top:1px solid #e6e3df; padding-top:12px; gap:10px; flex-wrap:wrap">
       <span id="cfgMl" style="font-size:13px; color:var(--muted)"></span>
@@ -249,11 +274,12 @@ const DEFAULT_CFG = {
   listing:"gold_special", ship:"buyer", wtype:"Garantía del vendedor", wtime:"7", wunit:"días",
   ph:"10", pw:"14", pl:"1", pg:"100", rate:"1500", div:"0.84", add:"1000", round:"100",
   stock:"1", newc:"Unc, Proof", ppc:"2", ref:"MLA850675222",
-  temp:""
+  temp:"",
+  igtext:"Moneda {pais} {año}\nPick It en Rosario Centro sin Cargo\nEnvios a Todo el País\nLink para Comprar en BIO"
 };
 const CFG_FIELDS = { listing:"c_listing", ship:"c_ship", wtype:"c_wtype", wtime:"c_wtime", wunit:"c_wunit",
   ph:"c_ph", pw:"c_pw", pl:"c_pl", pg:"c_pg", rate:"c_rate", div:"c_div", add:"c_add", round:"c_round",
-  stock:"c_stock", newc:"c_new", ppc:"c_ppc", ref:"c_ref", temp:"c_temp" };
+  stock:"c_stock", newc:"c_new", ppc:"c_ppc", ref:"c_ref", temp:"c_temp", igtext:"c_igtext" };
 let cfg = loadCfg();
 function loadCfg(){ try { return {...DEFAULT_CFG, ...JSON.parse(localStorage.getItem("cp_cfg")||"{}")}; } catch(e){ return {...DEFAULT_CFG}; } }
 function fillCfgForm(){ for (const [k,id] of Object.entries(CFG_FIELDS)) $(id).value = cfg[k] ?? ""; }
@@ -547,6 +573,69 @@ $("clearBtn").onclick = () => { resetCoin(); clearMsg("pubMsg"); };
 
 if (new URLSearchParams(location.search).get("ml") === "conectado") { history.replaceState(null, "", "/"); }
 renderTray();
+
+// ───────────────────────── Instagram (independiente de ML) ─────────────────────────
+let igPhotos = [];   // {file, url}
+let igBusy = false;
+function igRender(){
+  const box = $("igDrop"); box.innerHTML = "";
+  if (!igPhotos.length) { box.textContent = "Arrastrá acá la foto"; return; }
+  igPhotos.forEach((p, i) => {
+    const d = document.createElement("div"); d.className = "thumb";
+    const im = document.createElement("img"); im.src = p.url; im.alt = "";
+    const x = document.createElement("button"); x.className = "del"; x.type = "button"; x.textContent = "×"; x.setAttribute("aria-label", "Quitar foto");
+    x.onclick = e => { e.stopPropagation(); if (igBusy) return; URL.revokeObjectURL(p.url); igPhotos.splice(i, 1); igRender(); };
+    d.append(im, x); box.append(d);
+  });
+}
+function igAdd(files){
+  if (igBusy) return;
+  for (const f of files) if (f.type.startsWith("image/") && igPhotos.length < 10) igPhotos.push({file:f, url:URL.createObjectURL(f)});
+  clearMsg("igMsg"); igRender();
+}
+function igReset(){ igPhotos.forEach(p => URL.revokeObjectURL(p.url)); igPhotos = []; $("igPais").value = $("igAnio").value = ""; igRender(); }
+$("igDrop").onclick = () => $("igFile").click();
+$("igFile").onchange = e => { igAdd(e.target.files); e.target.value = ""; };
+["dragenter","dragover"].forEach(ev => $("igDrop").addEventListener(ev, e => { e.preventDefault(); e.stopPropagation(); $("igDrop").classList.add("hover"); }));
+["dragleave","drop"].forEach(ev => $("igDrop").addEventListener(ev, e => { e.preventDefault(); e.stopPropagation(); $("igDrop").classList.remove("hover"); }));
+$("igDrop").addEventListener("drop", e => igAdd(e.dataTransfer.files));
+$("igClear").onclick = () => { igReset(); clearMsg("igMsg"); };
+$("igPublish").onclick = async () => {
+  if (!v("igPais") || !v("igAnio")) return msg("igMsg","err","Completá País y Año.");
+  if (!igPhotos.length) return msg("igMsg","err","Primero arrastrá una foto.");
+  const caption = cfg.igtext.replace(/\{pa[ií]s\}/gi, () => v("igPais")).replace(/\{a[ñn]o\}/gi, () => v("igAnio"));
+  if (caption.length > 2200) return msg("igMsg","err","El texto supera los 2200 caracteres que permite Instagram.");
+  const fd = new FormData(); fd.append("caption", caption);
+  igPhotos.forEach(p => fd.append("photo", p.file, p.file.name));
+  igBusy = true; $("igPublish").disabled = $("igClear").disabled = true;
+  msg("igMsg","info","Publicando en Instagram…");
+  let started = false;
+  try {
+    const r = await fetch("/ig/publish", {method:"POST", body:fd}); let d = await r.json();
+    if (!d.ok) return msg("igMsg","err", d.error);
+    started = true;
+    const job = d.job; let fails = 0;
+    do {
+      await new Promise(ok => setTimeout(ok, 2000));
+      try { d = await (await fetch("/ig/job/" + job)).json(); fails = 0; } catch(e) { if (++fails > 5) throw e; d = {done:false}; }
+    } while (!d.done);
+    if (!d.ok) return msg("igMsg","err", d.error);
+    igReset();
+    msg("igMsg","ok","✓ Publicado en Instagram. ");
+    if (/^https:\/\//.test(d.permalink || "")) { const a = document.createElement("a"); a.href = d.permalink; a.target = "_blank"; a.rel = "noopener"; a.textContent = "Ver publicación"; $("igMsg").append(a); }
+  } catch(e) {
+    msg("igMsg","err", started ? "Se perdió la conexión con el servidor. Revisá tu perfil antes de reintentar: puede haberse publicado." : "No se pudo enviar: " + (e.message || e));
+  } finally { igBusy = false; $("igPublish").disabled = $("igClear").disabled = false; }
+};
+async function checkIG(){
+  const p = $("igPill");
+  try {
+    const st = await (await fetch("/ig/status")).json();
+    p.className = "pill" + (st.connected ? " on" : ""); p.textContent = st.connected ? "@" + st.username : "Sin conectar"; p.title = st.error || "";
+    if (!st.connected) msg("igMsg","err", st.error);
+  } catch(e) { p.textContent = "Sin respuesta"; }
+}
+igRender(); checkIG();
 </script>
 </body>
 </html>
