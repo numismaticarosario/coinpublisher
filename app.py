@@ -7,10 +7,14 @@ import secrets
 import hmac
 import hashlib
 import unicodedata
+import tempfile
+import threading
 from functools import wraps
 
+import cv2
+import numpy as np
 import requests
-from flask import Flask, render_template, request, jsonify, redirect, session, Response
+from flask import Flask, render_template, request, jsonify, redirect, session, Response, send_file
 from dotenv import load_dotenv
 
 from bgremove import remove_background
@@ -25,6 +29,10 @@ ML_REDIRECT_URI = os.getenv("ML_REDIRECT_URI")
 APP_PASSWORD = os.getenv("APP_PASSWORD")          # protege la app: sin esto cualquiera con la URL podría publicar
 TOKENS_FILE = os.getenv("ML_TOKENS_FILE", "ml_tokens.json")
 
+IG_ACCESS_TOKEN = "".join((os.getenv("IG_ACCESS_TOKEN") or "").split()).strip("\"'") or None   # sin espacios ni saltos de línea
+IG_USER_ID = (os.getenv("IG_USER_ID") or "17841406489475018").strip()      # @numismatica_rosario
+
+IG_API = "https://graph.facebook.com/v26.0"
 ML_API = "https://api.mercadolibre.com"
 ML_AUTH = "https://auth.mercadolibre.com.ar/authorization"
 NUMISTA_API = "https://api.numista.com/v3"
@@ -44,7 +52,7 @@ app.config["MAX_CONTENT_LENGTH"] = 40 * 1024 * 1024
 # =============================================================================
 @app.before_request
 def require_password():
-    if not APP_PASSWORD or request.path == "/ml/callback":
+    if not APP_PASSWORD or request.path == "/ml/callback" or request.path.startswith("/ig/media/"):
         return None
     auth = request.authorization
     if auth and secrets.compare_digest(auth.password or "", APP_PASSWORD):
@@ -518,6 +526,193 @@ def ml_publish():
     except Exception as e:
         print("ERROR publicando:", e)
         return jsonify({"ok": False, "error": str(e)}), 500
+
+
+# =============================================================================
+# Instagram: publicar foto o carrusel
+# Meta descarga las fotos desde una URL pública: se guardan un rato con un nombre
+# imposible de adivinar y se borran al terminar. La publicación corre en segundo plano
+# para que el servidor quede libre para entregarle las fotos a Meta.
+# =============================================================================
+IG_DIR = os.path.join(tempfile.gettempdir(), "nr_instagram")
+os.makedirs(IG_DIR, exist_ok=True)
+IG_MAX_PHOTOS = 10
+
+
+class IGError(Exception):
+    pass
+
+
+def ig(method, path, **kw):
+    if not IG_ACCESS_TOKEN:
+        raise IGError("Falta IG_ACCESS_TOKEN en Render.")
+    r = requests.request(method, f"{IG_API}{path}", timeout=90,
+                         headers={"Authorization": f"Bearer {IG_ACCESS_TOKEN}"}, **kw)
+    try:
+        body = r.json()
+    except Exception:
+        body = {}
+    if r.status_code != 200 or "error" in body:
+        err = body.get("error") or {}
+        if err.get("code") == 190:
+            raise IGError("El token de Instagram no es válido. Generá uno nuevo en Meta y actualizá IG_ACCESS_TOKEN en Render.")
+        raise IGError(err.get("error_user_msg") or err.get("message") or f"Instagram respondió {r.status_code}")
+    return body
+
+
+def ig_account():
+    return ig("GET", f"/{IG_USER_ID}", params={"fields": "username"})
+
+
+def _ig_jpegs(blobs):
+    """Convierte a JPEG apto para Instagram. Si hace falta agrega bordes blancos (nunca recorta)."""
+    imgs = []
+    for b in blobs:
+        img = cv2.imdecode(np.frombuffer(b, np.uint8), cv2.IMREAD_COLOR)   # respeta la rotación de la cámara
+        if img is None:
+            raise IGError("No se pudo leer una de las fotos. Usá JPG, PNG o WEBP.")
+        raw = cv2.imdecode(np.frombuffer(b, np.uint8), cv2.IMREAD_UNCHANGED)
+        if raw is not None and raw.ndim == 3 and raw.shape[2] == 4 and raw.dtype == np.uint8 and raw.shape[:2] == img.shape[:2]:
+            alpha = raw[:, :, 3:].astype(np.float32) / 255      # transparencia -> fondo blanco
+            img = (raw[:, :, :3] * alpha + 255 * (1 - alpha)).astype(np.uint8)
+        imgs.append(img)
+    h, w = imgs[0].shape[:2]
+    ratio = min(max(w / h, 0.8), 1.91)     # Instagram: entre 4:5 y 1.91:1; el carrusel usa la proporción de la primera
+    out = []
+    for img in imgs:
+        h, w = img.shape[:2]
+        tw, th = max(w, int(np.ceil(h * ratio))), max(h, int(np.ceil(w / ratio)))
+        if w / h > ratio:
+            tw = w
+        else:
+            th = h
+        if (tw, th) != (w, h):
+            x, y = (tw - w) // 2, (th - h) // 2
+            img = cv2.copyMakeBorder(img, y, th - h - y, x, tw - w - x, cv2.BORDER_CONSTANT, value=(255, 255, 255))
+        if tw > 1440:
+            img = cv2.resize(img, (1440, round(th * 1440 / tw)), interpolation=cv2.INTER_AREA)
+        out.append(cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes())
+    return out
+
+
+def _ig_job_save(job, data):
+    path = os.path.join(IG_DIR, job + ".json")
+    with open(path + ".tmp", "w") as fh:
+        json.dump(data, fh)
+    os.replace(path + ".tmp", path)
+
+
+def _ig_wait(container):
+    for _ in range(60):
+        st = ig("GET", f"/{container}", params={"fields": "status_code,status"})
+        if st.get("status_code") == "FINISHED":
+            return
+        if st.get("status_code") in ("ERROR", "EXPIRED"):
+            raise IGError(f"Instagram no pudo procesar la foto: {st.get('status', '')}")
+        time.sleep(3)
+    raise IGError("Instagram tardó demasiado en procesar la foto. No se publicó: probá de nuevo.")
+
+
+def _ig_run(job, names, urls, caption):
+    publishing = False
+    try:
+        uid = IG_USER_ID
+        if len(urls) == 1:
+            final = ig("POST", f"/{uid}/media", json={"image_url": urls[0], "caption": caption})["id"]
+        else:
+            kids = [ig("POST", f"/{uid}/media", json={"image_url": u, "is_carousel_item": True})["id"] for u in urls]
+            for k in kids:
+                _ig_wait(k)
+            final = ig("POST", f"/{uid}/media", json={"media_type": "CAROUSEL", "children": ",".join(kids), "caption": caption})["id"]
+        _ig_wait(final)
+        publishing = True
+        media_id = ig("POST", f"/{uid}/media_publish", json={"creation_id": final})["id"]
+        try:
+            link = ig("GET", f"/{media_id}", params={"fields": "permalink"}).get("permalink", "")
+        except Exception:
+            link = ""       # ya está publicada: que falle el link no es un error
+        _ig_job_save(job, {"done": True, "ok": True, "permalink": link})
+    except IGError as e:
+        _ig_job_save(job, {"done": True, "ok": False, "error": str(e)})
+    except Exception as e:
+        print("ERROR Instagram:", type(e).__name__, e)
+        extra = " Revisá tu perfil antes de reintentar: puede haberse publicado." if publishing else " No se publicó: probá de nuevo."
+        _ig_job_save(job, {"done": True, "ok": False, "error": "Se cortó la comunicación con Instagram." + extra})
+    finally:
+        for n in names:
+            try:
+                os.remove(os.path.join(IG_DIR, n))
+            except OSError:
+                pass
+
+
+@app.route("/ig/status")
+def ig_status():
+    if not IG_ACCESS_TOKEN:
+        return jsonify({"connected": False, "error": "Falta IG_ACCESS_TOKEN en Render."})
+    try:
+        return jsonify({"connected": True, "username": ig_account().get("username", "")})
+    except IGError as e:
+        return jsonify({"connected": False, "error": str(e)})
+    except Exception as e:
+        print("ERROR status Instagram:", type(e).__name__)
+        return jsonify({"connected": False, "error": "Instagram no responde."})
+
+
+@app.route("/ig/media/<name>")
+def ig_media(name):
+    """Única ruta sin contraseña: Meta tiene que poder descargar la foto."""
+    path = os.path.join(IG_DIR, name)
+    if not re.fullmatch(r"[0-9a-f]{48}\.jpg", name) or not os.path.isfile(path):
+        return "No existe", 404
+    return send_file(path, mimetype="image/jpeg")
+
+
+@app.route("/ig/publish", methods=["POST"])
+def ig_publish():
+    """Recibe 'caption' + archivos 'photo' (1 = foto, 2 a 10 = carrusel). Devuelve un job para consultar."""
+    caption = (request.form.get("caption") or "").replace("\r\n", "\n").strip()
+    files = request.files.getlist("photo")
+    if not IG_ACCESS_TOKEN:
+        return jsonify({"ok": False, "error": "Falta IG_ACCESS_TOKEN en Render."}), 400
+    if not 1 <= len(files) <= IG_MAX_PHOTOS:
+        return jsonify({"ok": False, "error": f"Cargá entre 1 y {IG_MAX_PHOTOS} fotos."}), 400
+    if len(caption) > 2200 or len(re.findall(r"#\w+", caption)) > 30:
+        return jsonify({"ok": False, "error": "Instagram permite hasta 2200 caracteres y 30 hashtags."}), 400
+    try:
+        jpegs = _ig_jpegs([f.read() for f in files])
+    except IGError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+    for old in os.listdir(IG_DIR):          # limpieza de restos de más de una hora
+        p = os.path.join(IG_DIR, old)
+        try:
+            if time.time() - os.path.getmtime(p) > 3600:
+                os.remove(p)
+        except OSError:
+            pass
+    base = (os.getenv("RENDER_EXTERNAL_URL") or request.url_root).rstrip("/")
+    names = []
+    for j in jpegs:
+        n = secrets.token_hex(24) + ".jpg"
+        with open(os.path.join(IG_DIR, n), "wb") as fh:
+            fh.write(j)
+        names.append(n)
+    job = secrets.token_hex(16)
+    _ig_job_save(job, {"done": False})
+    threading.Thread(target=_ig_run, args=(job, names, [f"{base}/ig/media/{n}" for n in names], caption), daemon=True).start()
+    return jsonify({"ok": True, "job": job})
+
+
+@app.route("/ig/job/<job>")
+def ig_job(job):
+    if re.fullmatch(r"[0-9a-f]{32}", job):
+        try:
+            with open(os.path.join(IG_DIR, job + ".json")) as fh:
+                return jsonify(json.load(fh))
+        except OSError:
+            pass
+    return jsonify({"done": True, "ok": False, "error": "El servidor se reinició. Revisá tu perfil antes de reintentar: puede haberse publicado."})
 
 
 if __name__ == "__main__":
